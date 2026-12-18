@@ -42,7 +42,7 @@ export function useChat(responder = streamChat) {
         onDelta(text) {
           if (currentGeneration !== generation || !text) return
           if (!partial) {
-            target.messages.push({ id: ++nextId, role: 'assistant', mode, text: '', sources: [], provider: 'groq', status: 'streaming' })
+            target.messages.push({ id: ++nextId, role: 'assistant', mode, text: '', sources: [], status: 'streaming' })
             partial = target.messages.at(-1)
             target.partialId = partial.id
           }
@@ -54,7 +54,7 @@ export function useChat(responder = streamChat) {
       })
       if (currentGeneration !== generation) return
       if (typeof reply?.text !== 'string') throw new Error('Invalid AI response')
-      const completed = { role: 'assistant', mode, text: reply.text, sources: reply.sources || [], verification: reply.verification, provider: reply.provider, generalQuestion: mode === 'recruiter' && reply.generalQuestion === true, status: 'complete' }
+      const completed = { role: 'assistant', mode, text: reply.text, sources: reply.sources || [], verification: reply.verification, generalQuestion: mode === 'recruiter' && reply.generalQuestion === true, status: 'complete' }
       if (partial) Object.assign(partial, completed)
       else target.messages.push({ id: ++nextId, ...completed })
       target.partialId = null

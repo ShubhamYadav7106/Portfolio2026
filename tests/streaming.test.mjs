@@ -17,7 +17,7 @@ test('NDJSON deltas survive arbitrary byte boundaries and UTF-8 splits', async (
   } }), { headers: { 'Content-Type': 'application/x-ndjson' } }) })
   assert.equal(reply.text, 'Hello 👋')
   assert.deepEqual(deltas, ['Hello 👋'])
-  assert.equal(reply.provider, 'groq')
+  assert.equal(Object.hasOwn(reply, 'provider'), false)
 })
 
 test('the frontend sends a bounded same-mode history to its local endpoint without credentials', async () => {
@@ -46,17 +46,17 @@ test('incomplete streams and post-header errors do not become successful replies
   await assert.rejects(streamChat('question', { mode: 'general', fetchImpl: async () => responseFor([start, { type: 'delta', text: 'Partial' }, { type: 'error', code: 'TIMEOUT', message: 'internal detail' }]) }), { code: 'TIMEOUT' })
 })
 
-test('provider limits display safe retry timing and stay distinct from local overload and timeouts', async () => {
-  const limited = async () => new Response(JSON.stringify({ error: { code: 'PROVIDER_RATE_LIMIT', retryAfterSeconds: 38, message: 'secret provider details' } }), { status: 429 })
+test('rate limits display a generic safe retry and stay distinct from local overload and timeouts', async () => {
+  const limited = async () => new Response(JSON.stringify({ error: { code: 'RATE_LIMIT', retryAfterSeconds: 38, message: 'secret provider details' } }), { status: 429 })
   await assert.rejects(streamChat('his course', { fetchImpl: limited }), error => {
-    assert.equal(error.code, 'PROVIDER_RATE_LIMIT')
+    assert.equal(error.code, 'RATE_LIMIT')
     assert.equal(error.retryAfterSeconds, 38)
-    assert.match(error.userMessage, /Groq.*retry in 38 seconds/)
-    assert.doesNotMatch(error.userMessage, /busy|secret|provider details/i)
+    assert.match(error.userMessage, /please wait/i)
+    assert.doesNotMatch(error.userMessage, /Groq|provider|secret|provider details/i)
     return true
   })
-  const streamed = responseFor([start, { type: 'delta', text: 'Partial.' }, { type: 'error', code: 'PROVIDER_RATE_LIMIT', retryAfterSeconds: 19, message: 'secret' }])
-  await assert.rejects(streamChat('Explain promises', { mode: 'general', fetchImpl: async () => streamed }), error => error.code === 'PROVIDER_RATE_LIMIT' && error.retryAfterSeconds === 19)
+  const streamed = responseFor([start, { type: 'delta', text: 'Partial.' }, { type: 'error', code: 'RATE_LIMIT', retryAfterSeconds: 19, message: 'secret' }])
+  await assert.rejects(streamChat('Explain promises', { mode: 'general', fetchImpl: async () => streamed }), error => error.code === 'RATE_LIMIT' && error.retryAfterSeconds === 19)
   assert.match(new ChatServiceError('BUSY').userMessage, /Too many active AI responses/)
   assert.match(new ChatServiceError('TIMEOUT').userMessage, /timed out/)
   assert.doesNotMatch(new ChatServiceError('PROVIDER_RATE_LIMIT', Infinity).userMessage, /Infinity/)
@@ -69,26 +69,37 @@ test('invalid stream ordering, incorrect modes, and unsafe source links are reje
   await assert.rejects(streamChat('question', { mode: 'general', fetchImpl: async () => responseFor([start, { type: 'sources', sources: [{ id: 'x', label: 'x', href: 'javascript:alert(1)', status: 'verified' }] }]) }), { code: 'INVALID_STREAM' })
 })
 
-test('local factual answers are explicitly labeled knowledge only in Recruiter Mode', async () => {
+test('legacy provider labels are validated but not returned to the chat UI', async () => {
   const events = [
     { type: 'start', provider: 'knowledge', mode: 'recruiter' },
     { type: 'delta', text: 'Shubham is open to relocation across India.' },
     { type: 'done', provider: 'knowledge', mode: 'recruiter', verification: 'verified' },
   ]
   const reply = await streamChat('Can he relocate?', { mode: 'recruiter', fetchImpl: async () => responseFor(events) })
-  assert.equal(reply.provider, 'knowledge')
+  assert.equal(Object.hasOwn(reply, 'provider'), false)
   await assert.rejects(streamChat('question', { mode: 'general', fetchImpl: async () => responseFor(events.map(event => ({ ...event, mode: 'general' }))) }), { code: 'INVALID_STREAM' })
   await assert.rejects(streamChat('question', { mode: 'recruiter', fetchImpl: async () => responseFor(events.map(event => event.type === 'done' ? { ...event, provider: 'groq' } : event)) }), { code: 'INVALID_STREAM' })
 })
 
-test('Recruiter errors distinguish RPM, TPM and daily quotas without changing General errors', async () => {
-  for (const [limitType, expected] of [['RPM', /per-minute request/], ['TPM', /per-minute token/], ['RPD', /daily request/], ['TPD', /daily token/]]) {
-    const fetchImpl = async () => new Response(JSON.stringify({ error: { code: 'PROVIDER_RATE_LIMIT', retryAfterSeconds: 60, limitType } }), { status: 429 })
-    await assert.rejects(streamChat('question', { mode: 'recruiter', fetchImpl }), error => expected.test(error.message))
-    await assert.rejects(streamChat('question', { mode: 'general', fetchImpl }), error => /request or token limit/.test(error.message))
+test('rate-limit messages stay generic across both modes and quota types', async () => {
+  for (const limitType of ['RPM', 'TPM', 'RPD', 'TPD']) {
+    const fetchImpl = async () => new Response(JSON.stringify({ error: { code: 'RATE_LIMIT', retryAfterSeconds: 60, limitType } }), { status: 429 })
+    await assert.rejects(streamChat('question', { mode: 'recruiter', fetchImpl }), error => /assistant.*busy|too many messages/i.test(error.message) && !/Groq|provider|quota|token/i.test(error.message))
+    await assert.rejects(streamChat('question', { mode: 'general', fetchImpl }), error => /assistant.*busy|too many messages/i.test(error.message) && !/Groq|provider|quota|token/i.test(error.message))
   }
-  assert.doesNotMatch(new ChatServiceError('PROVIDER_RATE_LIMIT', 60, 'toString').message, /function|native code/)
-  assert.doesNotMatch(new ChatServiceError('PROVIDER_RATE_LIMIT', 60, '__proto__').message, /Object/)
+  assert.doesNotMatch(new ChatServiceError('RATE_LIMIT', 60, 'toString').message, /function|native code/)
+  assert.doesNotMatch(new ChatServiceError('RATE_LIMIT', 60, '__proto__').message, /Object/)
+})
+
+test('provider-free stream events are accepted without returning backend identity', async () => {
+  const events = [
+    { type: 'start', mode: 'general' },
+    { type: 'delta', text: 'A streamed answer.' },
+    { type: 'done', mode: 'general', verification: 'not_applicable' },
+  ]
+  const reply = await streamChat('question', { mode: 'general', fetchImpl: async () => responseFor(events) })
+  assert.equal(reply.text, 'A streamed answer.')
+  assert.equal(Object.hasOwn(reply, 'provider'), false)
 })
 
 test('stop propagates to fetch and a client timeout has a safe distinct error', async () => {

@@ -3,8 +3,8 @@ import { createRecruiterService } from '../server/recruiter.js'
 import { buildMessages } from '../server/policy.js'
 import { providerRequest } from '../server/providerRequest.js'
 import { validateChatInput } from '../server/validation.js'
-import { ConversationStream, completionBudget } from '../server/responseStream.js'
-import { PublicError, safeError } from '../server/errors.js'
+import { completionBudget } from '../server/responseStream.js'
+import { PublicError, publicErrorCode, safeError } from '../server/errors.js'
 import { withRequestLogContext, requestLog } from '../server/requestLogging.js'
 
 const encoder = new TextEncoder()
@@ -135,7 +135,7 @@ function responseHeaders(origin) {
 
 function errorResponse(error, origin) {
   const problem = safeError(error)
-  const payload = { code: problem.code, message: problem.message, ...(problem.retryAfterSeconds ? { retryAfterSeconds: problem.retryAfterSeconds } : {}) }
+  const payload = { code: publicErrorCode(problem.code), message: problem.message, ...(problem.retryAfterSeconds ? { retryAfterSeconds: problem.retryAfterSeconds } : {}) }
   return new Response(JSON.stringify({ error: payload }), {
     status: problem.status,
     headers: { ...responseHeaders(origin), 'Content-Type': 'application/json', ...(problem.status === 429 ? { 'Retry-After': String(problem.retryAfterSeconds || 5) } : {}) },
@@ -156,20 +156,26 @@ function rateLimited(request, settings) {
 }
 
 function eventStream(run, origin) {
+  let cancelled = false
   return new Response(new ReadableStream({
     start(controller) {
-      run(async event => controller.enqueue(encoder.encode(JSON.stringify(event) + '\n')))
+      run(async event => {
+        if (cancelled) throw new DOMException('Disconnected', 'AbortError')
+        controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'))
+      })
         .catch(error => {
+          if (cancelled) return
           const problem = safeError(error)
-          controller.enqueue(encoder.encode(JSON.stringify({ type: 'error', code: problem.code, message: problem.message }) + '\n'))
+          const code = publicErrorCode(problem.code)
+          try { controller.enqueue(encoder.encode(JSON.stringify({ type: 'error', code, message: problem.message, ...(problem.retryAfterSeconds ? { retryAfterSeconds: problem.retryAfterSeconds } : {}) }) + '\n')) } catch { /* A disconnected reader cannot receive the error frame. */ }
         })
-        .finally(() => controller.close())
+        .finally(() => { if (!cancelled) controller.close() })
     },
-    cancel() {},
+    cancel() { cancelled = true },
   }), { status: 200, headers: { ...responseHeaders(origin), 'Content-Type': 'application/x-ndjson; charset=utf-8', 'X-Accel-Buffering': 'no' } })
 }
 
-async function chat(request, env, input, settings, origin) {
+async function chat(request, env, input, settings, enqueue) {
   const controller = new AbortController()
   const abort = () => controller.abort()
   request.signal.addEventListener('abort', abort, { once: true })
@@ -185,38 +191,41 @@ async function chat(request, env, input, settings, origin) {
         activeRequests++
         return () => { activeRequests-- }
       } }) }
-      const answer = await recruiterState.service.respond(input, { signal: controller.signal, deadlineAt: Date.now() + Math.min(settings.timeoutMs, 15000) })
-      return async enqueue => {
-        await enqueue({ type: 'start', provider: answer.provider, mode: 'recruiter' })
-        for (const text of answer.text.match(/[\s\S]{1,160}/g) || []) await enqueue({ type: 'delta', text })
-        await enqueue({ type: 'sources', sources: [] })
-        await enqueue({ type: 'done', provider: answer.provider, mode: 'recruiter', verification: answer.knowledgeIds.length ? 'verified' : 'not_available', generalQuestion: answer.generalQuestion === true })
-      }
+      await send(enqueue)
+      let started = false
+      let streamed = false
+      const answer = await recruiterState.service.respond(input, { signal: controller.signal, deadlineAt: Date.now() + Math.min(settings.timeoutMs, 15000), onDelta: async text => {
+        if (!started) { await enqueue({ type: 'start', mode: 'recruiter' }); started = true }
+        streamed = true
+        await enqueue({ type: 'delta', text })
+      } })
+      if (!started) await enqueue({ type: 'start', mode: 'recruiter' })
+      if (!streamed) for (const text of answer.text.match(/[\s\S]{1,160}/g) || []) await enqueue({ type: 'delta', text })
+      await enqueue({ type: 'sources', sources: [] })
+      await enqueue({ type: 'done', mode: 'recruiter', verification: answer.knowledgeIds.length ? 'verified' : 'not_available', generalQuestion: answer.generalQuestion === true })
+      return
     }
     if (!settings.generalApiKey) throw new PublicError(503, 'NOT_CONFIGURED', 'The AI assistant is not configured yet. Please try again later.')
     const messages = buildMessages(input)
     const stream = await groq.chat.completions.create(providerRequest({ model: settings.model, messages, input, maxTokens: completionBudget(input.mode, input.message, settings.maxCompletionTokens) }), { signal: controller.signal })
-    return async enqueue => {
-      await send(enqueue)
-      await enqueue({ type: 'start', provider: 'groq', mode: 'general', model: settings.model })
-      const conversation = new ConversationStream(input.message)
-      let outputLength = 0
-      let normalEnd = false
-      for await (const chunk of stream) {
-        const choice = chunk.choices?.[0]
-        if (choice?.finish_reason === 'stop') normalEnd = true
-        const delta = choice?.delta?.content
-        if (typeof delta !== 'string' || !delta) continue
-        outputLength += delta.length
-        if (outputLength > 24000) throw new PublicError(502, 'RESPONSE_LIMIT', 'The AI response exceeded the local limit. Please ask a shorter question.')
-        for (const text of conversation.push(delta)) await enqueue({ type: 'delta', text })
-        if (conversation.done) break
-      }
-      if (!normalEnd) throw new PublicError(502, 'INCOMPLETE_RESPONSE', 'The AI response ended early. Please retry.')
-      for (const text of conversation.push('', true)) await enqueue({ type: 'delta', text })
-      if (!outputLength || !conversation.started) throw new PublicError(502, 'EMPTY_RESPONSE', 'The AI service returned an empty response. Please retry.')
-      await enqueue({ type: 'done', provider: 'groq', mode: 'general', verification: 'not_applicable' })
+    await send(enqueue)
+    await enqueue({ type: 'start', mode: 'general' })
+    let outputLength = 0
+    let normalEnd = false
+    let hasOutput = false
+    for await (const chunk of stream) {
+      const choice = chunk.choices?.[0]
+      if (choice?.finish_reason === 'stop') normalEnd = true
+      const delta = choice?.delta?.content
+      if (typeof delta !== 'string' || !delta) continue
+      outputLength += delta.length
+      hasOutput = true
+      if (outputLength > 24000) throw new PublicError(502, 'RESPONSE_LIMIT', 'The AI response exceeded the local limit. Please ask a shorter question.')
+      await enqueue({ type: 'delta', text: delta })
     }
+    if (!normalEnd) throw new PublicError(502, 'INCOMPLETE_RESPONSE', 'The AI response ended early. Please retry.')
+    if (!outputLength || !hasOutput) throw new PublicError(502, 'EMPTY_RESPONSE', 'The AI service returned an empty response. Please retry.')
+    await enqueue({ type: 'done', mode: 'general', verification: 'not_applicable' })
   } finally {
     clearTimeout(timer)
     request.signal.removeEventListener('abort', abort)
@@ -229,7 +238,7 @@ export default {
     const origin = allowedOrigin(request, settings)
     if (request.method === 'OPTIONS') return origin ? new Response(null, { headers: { ...responseHeaders(origin), 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600' } }) : new Response(null, { status: 403 })
     if (!origin && request.headers.get('Origin')) return new Response(JSON.stringify({ error: { code: 'ORIGIN_DENIED', message: 'This origin is not allowed.' } }), { status: 403, headers: { ...responseHeaders(null), 'Content-Type': 'application/json' } })
-    if (request.method === 'GET' && new URL(request.url).pathname === '/api/health') return new Response(JSON.stringify({ status: 'ok', provider: 'groq', configured: Boolean(settings.recruiterApiKey && settings.generalApiKey), model: settings.model }), { headers: { ...responseHeaders(origin), 'Content-Type': 'application/json' } })
+    if (request.method === 'GET' && new URL(request.url).pathname === '/api/health') return new Response(JSON.stringify({ status: 'ok', configured: Boolean(settings.recruiterApiKey && settings.generalApiKey) }), { headers: { ...responseHeaders(origin), 'Content-Type': 'application/json' } })
     if (request.method !== 'POST' || new URL(request.url).pathname !== '/api/chat') return new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Endpoint not found.' } }), { status: 404, headers: { ...responseHeaders(origin), 'Content-Type': 'application/json' } })
     if (rateLimited(request, settings)) return new Response(JSON.stringify({ error: { code: 'RATE_LIMIT', message: 'Too many requests. Please wait before trying again.' } }), { status: 429, headers: { ...responseHeaders(origin), 'Content-Type': 'application/json', 'Retry-After': '60' } })
     if (activeRequests >= settings.maxConcurrent) return errorResponse(new PublicError(429, 'BUSY', 'Too many active AI responses. Please retry shortly.'), origin)
@@ -242,13 +251,19 @@ export default {
         activeRequests++
         counted = true
       }
-      const work = input.mode === 'recruiter'
-        ? await withRequestLogContext(() => chat(request, env, input, settings, origin).catch(error => {
-          requestLog('error', { code: error?.code, status: error?.status })
-          throw error
-        }), { metadataOnly: true })
-        : await chat(request, env, input, settings, origin)
-      return eventStream(async enqueue => work(enqueue), origin)
+      const releaseRequest = counted
+      counted = false
+      return eventStream(async enqueue => {
+        try {
+          if (input.mode === 'recruiter') await withRequestLogContext(async () => {
+            try { await chat(request, env, input, settings, enqueue) }
+            catch (error) { requestLog('error', { code: error?.code, status: error?.status }); throw error }
+          }, { metadataOnly: true })
+          else await chat(request, env, input, settings, enqueue)
+        } finally {
+          if (releaseRequest) activeRequests--
+        }
+      }, origin)
     } catch (error) {
       return errorResponse(error, origin)
     } finally {

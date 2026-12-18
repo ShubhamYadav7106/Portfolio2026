@@ -62,6 +62,8 @@ async function copyCode(block, index) {
       </div>
       <p v-else class="message-text">{{ block.text }}</p>
     </template>
+    <p v-if="message.role === 'assistant' && message.status === 'streaming'" class="streaming-status" role="status" aria-live="polite">Generating<span aria-hidden="true">…</span></p>
+    <p v-else-if="message.role === 'assistant' && message.status === 'interrupted'" class="streaming-status streaming-status--interrupted" role="status">This response was interrupted. You can retry it.</p>
     <template v-if="message.role === 'assistant' && message.sources?.length">
       <div class="message-sources" aria-label="Portfolio sources">
         <template v-for="source in message.sources" :key="source.id">
@@ -83,6 +85,11 @@ async function copyCode(block, index) {
 .chat-message { min-width: 0; max-width: 100%; overflow-wrap: anywhere; margin: 0 0 24px; font-size: 14px; line-height: 1.7; }
 .chat-message--user { margin-left: 24px; padding: 10px 14px; background: var(--ask-soft); color: var(--ask-text); border-radius: 12px 12px 4px 12px; }
 .message-byline { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--ask-muted); font-size: 12px; font-weight: 600; }
+.streaming-status { margin: 8px 0 0; color: var(--ask-muted); font-size: 12px; }
+.streaming-status > span { display: inline-block; width: 1em; overflow: hidden; vertical-align: bottom; animation: streaming-ellipsis 1.2s steps(4, end) infinite; }
+.streaming-status--interrupted { color: var(--ask-muted); }
+@keyframes streaming-ellipsis { from { width: 0; } to { width: 1em; } }
+@media (prefers-reduced-motion: reduce) { .streaming-status > span { animation: none; } }
 .message-mark { height: 20px; width: 20px; color: var(--ask-accent-light); }
 .message-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .markdown-content { min-width: 0; overflow-wrap: anywhere; }

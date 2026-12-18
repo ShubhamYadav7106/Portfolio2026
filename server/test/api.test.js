@@ -76,7 +76,8 @@ test('general requests never load or inject the personal knowledge base', async 
   const response = await api.post(input('general', 'Explain promises'))
   const events = frames(await response.text())
   assert.equal(response.status, 200)
-  assert.equal(events[0].provider, 'groq')
+  assert.equal(events.find(event => event.type === 'start').mode, 'general')
+  assert.ok(events.every(event => !Object.hasOwn(event, 'provider') && !Object.hasOwn(event, 'model')))
   assert.equal(events.at(-1).type, 'done')
   assert.equal(events.at(-1).verification, 'not_applicable')
   assert.equal(calls, 1)
@@ -177,7 +178,8 @@ test('missing configuration and provider failures return safe errors without lea
   assert.doesNotMatch(await failure.text(), /synthetic-test-key|payload|stack/)
   assert.deepEqual(logs, ['AI_UNAVAILABLE'])
   const health = await fetch(broken.url + '/api/health')
-  assert.doesNotMatch(await health.text(), /apiKey|synthetic-test-key/)
+  const healthBody = await health.text()
+  assert.doesNotMatch(healthBody, /apiKey|synthetic-test-key|provider|model|groq/i)
 })
 
 test('an invalid knowledge set fails closed while expired and private entries are excluded', async t => {
@@ -255,7 +257,7 @@ test('a delta reaches the client before upstream completion and concurrent overf
   assert.equal(frames(text).at(-1).type, 'done')
 })
 
-test('Groq rate-limit errors are safe and are not automatically retried', async t => {
+test('rate-limit errors are generic and are not automatically retried', async t => {
   let calls = 0
   const api = await serve(t, { groq: groqFor(async () => {
     calls++
@@ -265,8 +267,9 @@ test('Groq rate-limit errors are safe and are not automatically retried', async 
   assert.equal(response.status, 429)
   assert.equal(response.headers.get('retry-after'), '60')
   const body = await response.json()
-  assert.equal(body.error.code, 'PROVIDER_RATE_LIMIT')
+  assert.equal(body.error.code, 'RATE_LIMIT')
   assert.doesNotMatch(body.error.message, /private|payload/)
+  assert.ok(!Object.hasOwn(body.error, 'limitType'))
   assert.equal(calls, 1)
 })
 
@@ -306,7 +309,8 @@ test('a verified university cannot be substituted for verified schooling by the 
   const api = await serve(t, { groq: groqFor(async () => { calls++; return output('{"factIds":["draft-8396a1422e64-education-university"]}') }) })
   const events = frames(await (await api.post(input('recruiter', 'his schooling'))).text())
   assert.equal(events.at(-1).verification, 'verified')
-  assert.equal(events[0].provider, 'knowledge')
+  assert.equal(events.find(event => event.type === 'start').mode, 'recruiter')
+  assert.ok(events.every(event => !Object.hasOwn(event, 'provider') && !Object.hasOwn(event, 'model')))
   assert.equal(calls, 0)
   assert.doesNotMatch(JSON.stringify(events), /Graphic Era/)
   const scoped = await api.post(input('recruiter', 'Compare his React skills.'))
@@ -323,12 +327,15 @@ test('local factual answers work during Recruiter cooldown without blocking Gene
   }) })
   const limited = await api.post()
   assert.equal(limited.status, 429)
-  assert.equal((await limited.json()).error.limitType, 'TPM')
+  const limitedBody = await limited.json()
+  assert.equal(limitedBody.error.code, 'RATE_LIMIT')
+  assert.ok(!Object.hasOwn(limitedBody.error, 'limitType'))
   const course = frames(await (await api.post(input('recruiter', 'his course'))).text())
-  assert.equal(course[0].provider, 'knowledge')
+  assert.equal(course.find(event => event.type === 'start').mode, 'recruiter')
   assert.match(course.filter(event => event.type === 'delta').map(event => event.text).join(''), /B\.Tech/)
   const general = frames(await (await api.post(input('general', 'Explain promises'))).text())
-  assert.equal(general[0].provider, 'groq')
+  assert.equal(general.find(event => event.type === 'start').mode, 'general')
+  assert.ok(general.every(event => !Object.hasOwn(event, 'provider') && !Object.hasOwn(event, 'model')))
   assert.equal(general.at(-1).type, 'done')
   assert.equal(calls, 2)
 })
@@ -365,9 +372,9 @@ test('provider cooldown respects Retry-After, prevents repeated upstream calls a
     assert.equal(response.status, 429)
     assert.ok(Number(response.headers.get('retry-after')) >= 37)
     const body = await response.json()
-    assert.equal(body.error.code, 'PROVIDER_RATE_LIMIT')
+    assert.equal(body.error.code, 'RATE_LIMIT')
     assert.ok(body.error.retryAfterSeconds >= 37)
-    assert.doesNotMatch(JSON.stringify(body), /busy|secret|synthetic|contents|x-private-key/i)
+    assert.doesNotMatch(JSON.stringify(body), /provider|groq|secret|synthetic|contents|x-private-key|limitType/i)
   }
   assert.equal(calls, 1)
   assert.ok(logs.every(log => log.code === 'PROVIDER_RATE_LIMIT' && log.mode === 'recruiter' && log.status === 429 && Number.isInteger(log.elapsedMs)))
@@ -396,7 +403,7 @@ test('a rate limit after streaming starts carries a safe cooldown and never repo
   })()) })
   const events = frames(await (await api.post(input('general', 'Explain promises'))).text())
   assert.ok(events.some(event => event.type === 'delta'))
-  assert.equal(events.at(-1).code, 'PROVIDER_RATE_LIMIT')
+  assert.equal(events.at(-1).code, 'RATE_LIMIT')
   assert.equal(events.at(-1).retryAfterSeconds, 19)
   assert.equal(events.some(event => event.type === 'done'), false)
   assert.doesNotMatch(JSON.stringify(events), /private|streaming provider error/)
@@ -473,7 +480,8 @@ test('Hinglish and short follow-ups use approved scoped facts through the HTTP s
     assert.match(text, expected)
     assert.doesNotMatch(text, /from draft|approvalReference|Neuro TEN|15%|20%/)
     assert.equal(events.at(-1).verification, 'verified')
-    assert.equal(events.at(-1).provider, 'knowledge')
+    assert.equal(events.at(-1).type, 'done')
+    assert.ok(events.every(event => !Object.hasOwn(event, 'provider') && !Object.hasOwn(event, 'model')))
   }
   assert.equal(calls, 0)
 })

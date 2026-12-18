@@ -3,10 +3,10 @@ import express from 'express'
 import cors from 'cors'
 import { rateLimit } from 'express-rate-limit'
 import { once } from 'node:events'
-import { PublicError, safeError } from './errors.js'
+import { PublicError, publicErrorCode, safeError } from './errors.js'
 import { validateChatInput } from './validation.js'
 import { buildMessages } from './policy.js'
-import { ConversationStream, completionBudget } from './responseStream.js'
+import { completionBudget } from './responseStream.js'
 import { createRecruiterService } from './recruiter.js'
 import { providerRequest } from './providerRequest.js'
 
@@ -21,7 +21,7 @@ export function createApp({ config, groqRecruiter, groqGeneral, groqFallback, kn
     next()
   })
   app.use(cors({ origin: config.origins, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Content-Type'], credentials: false, maxAge: 600 }))
-  app.get('/api/health', (req, res) => res.json({ status: 'ok', provider: 'groq', configured: Boolean(config.recruiterApiKey && config.generalApiKey), model: config.model }))
+  app.get('/api/health', (req, res) => res.json({ status: 'ok', configured: Boolean(config.recruiterApiKey && config.generalApiKey) }))
   app.use('/api/chat', requestLogContext)
   app.use('/api/chat', rateLimit({ windowMs: config.rateLimitWindowMs, limit: config.rateLimitMax, standardHeaders: 'draft-8', legacyHeaders: false, validate: { xForwardedForHeader: false }, message: { error: { code: 'RATE_LIMIT', message: 'Too many requests. Please wait before trying again.' } } }))
   app.use(express.json({ limit: '32kb', strict: true }))
@@ -51,8 +51,7 @@ export function createApp({ config, groqRecruiter, groqGeneral, groqFallback, kn
     res.once('close', disconnect)
     const send = async event => {
       if (event.type === 'delta') loggedFinal += event.text
-      if (event.type === 'start') requestLog('provider', { provider: event.provider, mode: event.mode })
-      if (event.type === 'done') requestLog('final_response', { response: loggedFinal, provider: event.provider, mode: event.mode })
+      if (event.type === 'done') requestLog('final_response', { response: loggedFinal, mode: event.mode })
       controller.signal.throwIfAborted()
       if (res.destroyed || res.writableEnded) throw new DOMException('Disconnected', 'AbortError')
       if (!res.headersSent) {
@@ -77,22 +76,26 @@ export function createApp({ config, groqRecruiter, groqGeneral, groqFallback, kn
         const aborted = new Promise((resolve, reject) => { rejectAbort = () => reject(new PublicError(timedOut ? 504 : 499, timedOut ? 'TIMEOUT' : 'CANCELLED', timedOut ? 'The AI response timed out. Please try again.' : 'Response stopped.')) })
         controller.signal.addEventListener('abort', rejectAbort, { once: true })
         let answer
+        let started = false
+        let streamed = false
         try {
           controller.signal.throwIfAborted()
-          answer = await Promise.race([recruiter.respond(input, { signal: controller.signal, deadlineAt }), aborted])
+          answer = await Promise.race([recruiter.respond(input, { signal: controller.signal, deadlineAt, onDelta: async text => {
+            if (!started) { await send({ type: 'start', mode: 'recruiter' }); started = true }
+            streamed = true
+            await send({ type: 'delta', text })
+          } }), aborted])
         } finally { controller.signal.removeEventListener('abort', rejectAbort) }
-        await send({ type: 'start', provider: answer.provider, mode: 'recruiter' })
-        // Recruiter text is already complete and grounding-validated. A second
-        // sentence limiter could reject valid answers or silently drop facts.
-        for (const text of answer.text.match(/[\s\S]{1,160}/g) || []) await send({ type: 'delta', text })
+        if (!started) { await send({ type: 'start', mode: 'recruiter' }); started = true }
+        if (!streamed) for (const text of answer.text.match(/[\s\S]{1,160}/g) || []) await send({ type: 'delta', text })
         await send({ type: 'sources', sources: [] })
-        await send({ type: 'done', provider: answer.provider, mode: 'recruiter', verification: answer.knowledgeIds.length ? 'verified' : 'not_available', generalQuestion: answer.generalQuestion === true })
+        await send({ type: 'done', mode: 'recruiter', verification: answer.knowledgeIds.length ? 'verified' : 'not_available', generalQuestion: answer.generalQuestion === true })
         res.end()
         return
       }
       if (!config.generalApiKey || !groqGeneral) throw new PublicError(503, 'NOT_CONFIGURED', 'The AI assistant is not configured yet. Please check back later.')
       if (providerAvailableAt > Date.now()) {
-        const problem = new PublicError(429, 'PROVIDER_RATE_LIMIT', 'Groq’s request or token limit was reached. Please wait before retrying.')
+        const problem = new PublicError(429, 'PROVIDER_RATE_LIMIT', 'The assistant is temporarily busy. Please wait before retrying.')
         problem.retryAfterSeconds = Math.ceil((providerAvailableAt - Date.now()) / 1000)
         throw problem
       }
@@ -105,11 +108,10 @@ export function createApp({ config, groqRecruiter, groqGeneral, groqFallback, kn
       const messages = buildMessages(input)
       const options = providerRequest({ model: config.model, messages, input, maxTokens: completionBudget(input.mode, input.message, config.maxCompletionTokens) })
       const stream = await groqGeneral.chat.completions.create(options, { signal: providerController.signal })
-      await send({ type: 'start', provider: 'groq', mode: input.mode, model: config.model })
-      const conversation = new ConversationStream(input.message)
+      await send({ type: 'start', mode: input.mode })
       let outputLength = 0
       let normalEnd = false
-      let conciseEnd = false
+      let hasOutput = false
       for await (const chunk of stream) {
         controller.signal.throwIfAborted()
         const choice = chunk.choices?.[0]
@@ -118,15 +120,13 @@ export function createApp({ config, groqRecruiter, groqGeneral, groqFallback, kn
         if (typeof delta === 'string') loggedRaw += delta
         if (typeof delta !== 'string' || !delta) continue
         outputLength += delta.length
+        hasOutput = true
         if (outputLength > 24000) throw new PublicError(502, 'RESPONSE_LIMIT', 'The AI response exceeded the local limit. Please ask a shorter question.')
-        for (const text of conversation.push(delta)) await send({ type: 'delta', text })
-        if (conversation.done) { conciseEnd = true; break }
+        await send({ type: 'delta', text: delta })
       }
-      if (conciseEnd) { providerController.abort(); normalEnd = true }
       if (!normalEnd) throw new PublicError(502, 'INCOMPLETE_RESPONSE', 'The AI response ended early. Please retry.')
-      if (!conciseEnd) for (const text of conversation.push('', true)) await send({ type: 'delta', text })
-      if (!outputLength || !conversation.started) throw new PublicError(502, 'EMPTY_RESPONSE', 'The AI service returned an empty response. Please retry.')
-      await send({ type: 'done', provider: 'groq', mode: input.mode, verification: 'not_applicable' })
+      if (!outputLength || !hasOutput) throw new PublicError(502, 'EMPTY_RESPONSE', 'The AI service returned an empty response. Please retry.')
+      await send({ type: 'done', mode: input.mode, verification: 'not_applicable' })
       res.end()
     } catch (error) {
       requestLog('error', { reason: error?.message, code: error?.code, status: error?.status, name: error?.name })
@@ -140,7 +140,7 @@ export function createApp({ config, groqRecruiter, groqGeneral, groqFallback, kn
         ...(requestMode === 'recruiter' && Number.isInteger(error?.status) && !(error instanceof PublicError) && error.status >= 100 && error.status <= 599 ? { providerStatus: error.status } : {}),
         ...(requestMode === 'recruiter' && ['TypeError', 'ReferenceError', 'SyntaxError', 'APIConnectionError', 'AuthenticationError', 'PermissionDeniedError', 'BadRequestError', 'NotFoundError', 'InternalServerError'].includes(error?.name) ? { errorKind: error.name } : {}),
       })
-      const payload = { code: problem.code, message: problem.message, ...(problem.retryAfterSeconds ? { retryAfterSeconds: problem.retryAfterSeconds } : {}), ...(problem.limitType ? { limitType: problem.limitType } : {}) }
+      const payload = { code: publicErrorCode(problem.code), message: problem.message, ...(problem.retryAfterSeconds ? { retryAfterSeconds: problem.retryAfterSeconds } : {}) }
       if (problem.status === 429 && !res.headersSent) res.set('Retry-After', String(problem.retryAfterSeconds || 5))
       if (res.headersSent) res.end(JSON.stringify({ type: 'error', ...payload }) + '\n')
       else res.status(problem.status).json({ error: payload })

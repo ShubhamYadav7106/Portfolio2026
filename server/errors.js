@@ -8,6 +8,12 @@ export class PublicError extends Error {
   }
 }
 
+export function publicErrorCode(code) {
+  if (code === 'PROVIDER_RATE_LIMIT' || code === 'BACKUP_RATE_LIMIT') return 'RATE_LIMIT'
+  if (['PROVIDER_CONFIGURATION', 'PROVIDER_REJECTED', 'FALLBACK_NOT_CONFIGURED'].includes(code)) return 'AI_UNAVAILABLE'
+  return code
+}
+
 // Provider bodies can contain generated text, prompts or identifiers. Classify
 // the actual body locally; only a bounded allowlist may enter operational logs.
 export function recruiterProviderDiagnostic(error) {
@@ -41,7 +47,7 @@ export function safeError(error, timedOut = false) {
   if (timedOut || error instanceof APIConnectionTimeoutError || [408, 504].includes(error?.status)) return new PublicError(504, 'TIMEOUT', 'The AI response timed out. Please try again.')
   if (error instanceof PublicError) return error
   if (error?.status === 429) {
-    const problem = new PublicError(429, 'PROVIDER_RATE_LIMIT', 'Groq’s request or token limit was reached. Please wait before retrying.')
+    const problem = new PublicError(429, 'PROVIDER_RATE_LIMIT', 'The assistant is temporarily busy. Please wait before retrying.')
     problem.retryAfterSeconds = providerRetryAfter(error)
     return problem
   }

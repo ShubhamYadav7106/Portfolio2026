@@ -5,7 +5,7 @@ const CHAT_ENDPOINT = import.meta.env?.PROD
 const ERROR_MESSAGES = {
   NOT_CONFIGURED: 'The AI assistant isn’t configured yet. Please check back later.',
   RATE_LIMIT: 'Too many messages. Please wait a moment before retrying.',
-  PROVIDER_RATE_LIMIT: 'Groq’s request or token limit was reached. Please wait before retrying.',
+  PROVIDER_RATE_LIMIT: 'The assistant is temporarily busy. Please wait before retrying.',
   BUSY: 'Too many active AI responses. Please retry shortly.',
   TIMEOUT: 'The AI response timed out. Please try again.',
   INVALID_INPUT: 'That message or conversation is too large. Please shorten it or clear the chat.',
@@ -17,16 +17,16 @@ const ERROR_MESSAGES = {
 }
 // Recruiter-specific diagnostics; General Mode keeps its existing messages.
 const RECRUITER_ERROR_MESSAGES = {
-  PROVIDER_CONFIGURATION: 'The AI provider configuration needs attention. Please try again later.',
-  PROVIDER_REJECTED: 'The AI provider rejected this response. Please retry.',
+  PROVIDER_CONFIGURATION: 'The assistant is temporarily unavailable. Please try again later.',
+  PROVIDER_REJECTED: 'The assistant couldn’t complete that response. Please try again.',
   COLLECTION_TOO_LARGE: 'Please request one topic at a time so I can return the complete list.',
   INCOMPLETE_COLLECTION: 'The AI omitted items from the requested list. Please retry for the complete answer.',
   INCOMPLETE_RELATIONSHIP: 'The AI omitted the project’s company context. Please retry for an accurate answer.',
-  FALLBACK_NOT_CONFIGURED: 'Groq is at its safe usage limit and the backup assistant is not configured yet. Please try again later.',
-  BACKUP_RATE_LIMIT: 'The backup assistant is rate limited. Please wait before retrying.',
+  FALLBACK_NOT_CONFIGURED: 'The assistant is temporarily unavailable. Please try again later.',
+  BACKUP_RATE_LIMIT: 'The assistant is temporarily busy. Please wait before retrying.',
   INCOMPLETE_RESPONSE: 'The AI connection ended before the answer finished. Please retry.',
   RESPONSE_TOKEN_LIMIT: 'The AI reached its response limit before finishing. Please retry with a shorter question.',
-  RESPONSE_BLOCKED: 'The AI provider could not return this response. Please rephrase your question.',
+  RESPONSE_BLOCKED: 'The assistant couldn’t complete this response. Please rephrase your question.',
   INVALID_AI_RESPONSE: 'The AI returned an invalid answer format. Please retry.',
   UNAPPROVED_AI_REFERENCE: 'The answer could not be matched to approved information. Please retry.',
   UNGROUNDED_RESPONSE: 'The answer lacked supporting information. Please retry.',
@@ -34,11 +34,9 @@ const RECRUITER_ERROR_MESSAGES = {
 }
 
 export class ChatServiceError extends Error {
-  constructor(code, retryAfterSeconds, limitType, mode) {
+  constructor(code, retryAfterSeconds, _limitType, mode) {
     const delay = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0 && retryAfterSeconds <= 86400 ? Math.ceil(retryAfterSeconds) : undefined
-    const quotas = { RPM: 'per-minute request limit', TPM: 'per-minute token limit', RPD: 'daily request quota', TPD: 'daily token quota' }
-    const quota = Object.hasOwn(quotas, limitType) ? quotas[limitType] : undefined
-    super(code === 'PROVIDER_RATE_LIMIT' && quota ? `Groq’s ${quota} was reached.${delay ? ` Please retry in ${delay} second${delay === 1 ? '' : 's'}.` : ' Please wait before retrying.'}` : code === 'PROVIDER_RATE_LIMIT' && delay ? `Groq’s request or token limit was reached. Please retry in ${delay} second${delay === 1 ? '' : 's'}.` : ERROR_MESSAGES[code] || 'The AI response couldn’t be completed. Please try again.')
+    super(code === 'PROVIDER_RATE_LIMIT' && delay ? `The assistant is temporarily busy. Please retry in ${delay} second${delay === 1 ? '' : 's'}.` : ERROR_MESSAGES[code] || 'The assistant couldn’t complete that response. Please try again.')
     this.code = code
     if (mode === 'recruiter' && Object.hasOwn(RECRUITER_ERROR_MESSAGES, code)) this.message = RECRUITER_ERROR_MESSAGES[code]
     this.userMessage = this.message
@@ -81,14 +79,12 @@ export async function streamChat(question, { mode = 'recruiter', history = [], s
     if (!response.ok) {
       let code
       let retryAfterSeconds
-      let limitType
       try {
         const error = (await response.json()).error
         code = error?.code
         retryAfterSeconds = error?.retryAfterSeconds
-        if (mode === 'recruiter') limitType = error?.limitType
       } catch { /* no provider/proxy error text is exposed */ }
-      throw new ChatServiceError(code || 'UNAVAILABLE', retryAfterSeconds ?? Number(response.headers.get('Retry-After')), limitType, mode)
+      throw new ChatServiceError(code || 'UNAVAILABLE', retryAfterSeconds ?? Number(response.headers.get('Retry-After')), undefined, mode)
     }
     if (!response.body || !response.headers.get('content-type')?.includes('application/x-ndjson')) throw new ChatServiceError('INVALID_STREAM')
     reader = response.body.getReader()
@@ -104,7 +100,7 @@ export async function streamChat(question, { mode = 'recruiter', history = [], s
       if (!line.trim()) return
       let data
       try { data = JSON.parse(line) } catch { throw new ChatServiceError('INVALID_STREAM') }
-      if (data.type === 'error') throw new ChatServiceError(data.code, data.retryAfterSeconds, mode === 'recruiter' ? data.limitType : undefined, mode)
+      if (data.type === 'error') throw new ChatServiceError(data.code, data.retryAfterSeconds, undefined, mode)
       if (data.type === 'pending') {
         if (pending || started || data.mode !== mode || !Number.isInteger(data.timeoutMs) || data.timeoutMs < 1 || data.timeoutMs > 120000) throw new ChatServiceError('INVALID_STREAM')
         pending = true
@@ -112,7 +108,8 @@ export async function streamChat(question, { mode = 'recruiter', history = [], s
         return
       }
       if (data.type === 'start') {
-        if (started || !(data.provider === 'groq' || mode === 'recruiter' && ['knowledge', 'gemini'].includes(data.provider)) || data.mode !== mode) throw new ChatServiceError('INVALID_STREAM')
+        if (started || data.mode !== mode) throw new ChatServiceError('INVALID_STREAM')
+        if (data.provider !== undefined && !(data.provider === 'groq' || mode === 'recruiter' && ['knowledge', 'gemini'].includes(data.provider))) throw new ChatServiceError('INVALID_STREAM')
         started = true
         provider = data.provider
       } else if (!started) throw new ChatServiceError('INVALID_STREAM')
@@ -125,8 +122,8 @@ export async function streamChat(question, { mode = 'recruiter', history = [], s
         sources = data.sources
         onSources(sources)
       } else if (data.type === 'done') {
-        if (!text || data.provider !== provider || data.mode !== mode || !(mode === 'general' ? data.verification === 'not_applicable' : ['verified', 'not_available'].includes(data.verification))) throw new ChatServiceError('INVALID_STREAM')
-        finished = { text, sources, mode, provider, verification: data.verification, generalQuestion: mode === 'recruiter' && data.generalQuestion === true }
+        if (!text || provider !== undefined && data.provider !== provider || data.mode !== mode || !(mode === 'general' ? data.verification === 'not_applicable' : ['verified', 'not_available'].includes(data.verification))) throw new ChatServiceError('INVALID_STREAM')
+        finished = { text, sources, mode, verification: data.verification, generalQuestion: mode === 'recruiter' && data.generalQuestion === true }
       } else throw new ChatServiceError('INVALID_STREAM')
     }
     while (!finished) {
