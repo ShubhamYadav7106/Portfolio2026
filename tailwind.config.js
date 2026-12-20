@@ -5,6 +5,7 @@ module.exports = {
     darkMode: 'class',
     content: [
         "./index.html",
+        "./scripts/public-html.mjs",
         "./src/**/*.{vue,js,ts,jsx,tsx}",
     ],
     theme: {

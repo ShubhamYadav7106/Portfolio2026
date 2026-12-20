@@ -102,6 +102,7 @@ function chooseSuggestion(item) {
 let mobileQuery
 let panelMotion
 let interruptedPanelFrame
+let panelOpener
 const panelFrame = (rect, radius) => ({ left: `${rect.left}px`, top: `${rect.top}px`, right: 'auto', bottom: 'auto', width: `${rect.width}px`, height: `${rect.height}px`, maxWidth: 'none', borderRadius: radius })
 
 function cancelPanelMotion(element) {
@@ -149,7 +150,7 @@ function morphPanel(element, done, opening) {
     if (panelMotion !== motion) return
     cancelPanelMotion()
     done()
-    if (!opening) void nextTick(() => launcher.value?.focus({ preventScroll: true }))
+    if (!opening) void nextTick(restorePanelFocus)
   })
 }
 
@@ -173,7 +174,8 @@ function updateMobile() {
   updateViewport()
 }
 
-async function open() {
+async function open(opener) {
+  if (!isOpen.value) panelOpener = opener ?? launcher.value
   updateViewport()
   isOpen.value = true
   unread.value = false
@@ -185,10 +187,17 @@ async function open() {
 }
 defineExpose({ open })
 
+function restorePanelFocus() {
+  if (isOpen.value) return
+  const target = panelOpener?.isConnected ? panelOpener : launcher.value
+  panelOpener = undefined
+  target?.focus({ preventScroll: true })
+}
+
 async function close() {
   isOpen.value = false
   await nextTick()
-  if (!isMorphing.value) launcher.value?.focus({ preventScroll: true })
+  if (!isMorphing.value) restorePanelFocus()
 }
 
 function resizeComposer() {
@@ -324,7 +333,7 @@ onBeforeUnmount(() => {
             <span>Local preview. No messages are sent.</span>
           </div>
 
-          <div ref="transcript" class="chat-transcript" role="log" :aria-label="`${mode.label} conversation with Ask Shubham AI`" aria-live="polite" aria-relevant="additions text" :aria-busy="isLoading">
+          <div ref="transcript" class="chat-transcript" role="log" tabindex="0" :aria-label="`${mode.label} conversation with Ask Shubham AI`" aria-live="polite" aria-relevant="additions text" :aria-busy="isLoading">
             <div v-if="!hasConversation" class="chat-welcome">
               <p class="welcome-eyebrow">{{ mode.eyebrow }}</p>
               <h3>{{ mode.heading[0] }}<br />{{ mode.heading[1] }}</h3>
@@ -370,7 +379,7 @@ onBeforeUnmount(() => {
                 name="question"
                 rows="1"
                 :maxlength="MAX_MESSAGE_LENGTH"
-                :aria-describedby="`${draft.length > 500 ? 'ask-character-count ' : ''}${isMobile ? 'ask-session-note' : 'ask-input-hint'}`"
+                :aria-describedby="draft.length > 500 ? 'ask-character-count' : undefined"
                 :placeholder="mode.placeholder"
                 @input="resizeComposer"
                 @keydown="onComposerKeydown"
@@ -378,17 +387,15 @@ onBeforeUnmount(() => {
               <button v-if="isLoading" type="button" class="send-button" aria-label="Stop response" title="Stop response" @click="stop"><StopIcon /></button>
               <button v-else type="submit" class="send-button" :disabled="!canSend" aria-label="Send message" title="Send message"><ArrowUpIcon /></button>
             </form>
-            <div class="composer-meta">
-              <p v-if="!isMobile" id="ask-input-hint">Enter to send · Shift + Enter for a new line</p>
-              <span v-if="draft.length > 500" id="ask-character-count">{{ draft.length }}/{{ MAX_MESSAGE_LENGTH }}</span>
-              <span v-if="isMobile || draft.length <= 500" id="ask-session-note" class="session-note">Session only</span>
+            <div v-if="draft.length > 500" class="composer-meta">
+              <span id="ask-character-count">{{ draft.length }}/{{ MAX_MESSAGE_LENGTH }}</span>
             </div>
           </footer>
           <p class="sr-only" role="status">{{ !canRetry ? notice : '' }}</p>
         </section>
       </Transition>
 
-      <button ref="launcher" class="chat-launcher" :class="{ 'chat-launcher--hidden': isOpen || isMorphing }" :aria-hidden="isOpen || isMorphing ? 'true' : undefined" :tabindex="isOpen || isMorphing ? -1 : undefined" :inert="isOpen || isMorphing || undefined" aria-label="Open Ask Shubham AI" aria-haspopup="dialog" aria-controls="ask-shubham-panel" :aria-expanded="isOpen" @click="open">
+      <button ref="launcher" type="button" class="chat-launcher" :class="{ 'chat-launcher--hidden': isOpen || isMorphing }" :aria-hidden="isOpen || isMorphing ? 'true' : undefined" :tabindex="isOpen || isMorphing ? -1 : undefined" :inert="isOpen || isMorphing || undefined" aria-label="Open Ask Shubham AI" aria-haspopup="dialog" :aria-controls="isOpen ? 'ask-shubham-panel' : undefined" :aria-expanded="isOpen" @click="open()">
         <span class="launcher-border-light" aria-hidden="true" />
         <span class="launcher-mark"><AssistantMark /></span>
         <span class="launcher-copy"><small>A conversation about my work</small><span>Ask Shubham AI</span></span>
@@ -408,12 +415,13 @@ onBeforeUnmount(() => {
 }
 .ask-shubham {
   --ask-accent: #17685e;
-  --ask-accent-light: #298176;
+  --ask-accent-light: #227369;
   --ask-link: #17685e;
   --ask-bg: #faf9f6;
   --ask-text: #252927;
   --ask-muted: #626762;
   --ask-border: #dedfd9;
+  --ask-control-border: #80837b;
   --ask-soft: #efefea;
   --ask-panel-right: 24px;
   font-family: 'Source Code Pro', monospace;
@@ -429,6 +437,7 @@ onBeforeUnmount(() => {
   --ask-text: #eeefea;
   --ask-muted: #a5afa9;
   --ask-border: #363d39;
+  --ask-control-border: #6e7a73;
   --ask-soft: #252b28;
 }
 button, textarea, a { -webkit-tap-highlight-color: transparent; }
@@ -523,6 +532,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--ask-acce
 .preview-bar { display: flex; align-items: center; gap: 12px; flex-shrink: 0; padding: 12px 20px; border-block: 1px solid var(--ask-border); font-size: 11px; color: var(--ask-muted); }
 .preview-badge { color: var(--ask-link); font-weight: 600; }
 .chat-transcript { flex: 1; min-height: 0; min-width: 0; padding: 16px 20px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ask-border) transparent; }
+.chat-transcript:focus-visible { outline: 2px solid var(--ask-accent-light); outline-offset: -3px; }
 .chat-transcript :deep(.chat-message--assistant) { animation: ask-answer-in .16s ease; }
 .chat-welcome { padding-top: 0; }
 .welcome-eyebrow { margin: 0 0 12px; color: var(--ask-muted); font-size: 12px; }
@@ -555,7 +565,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--ask-acce
 .followup-questions--pending { visibility: hidden; }
 .followup-questions button { min-width: 0; min-height: 44px; padding: 6px; line-height: 1.35; overflow-wrap: anywhere; text-align: center; border: 1px solid var(--ask-border); border-radius: 8px; color: var(--ask-muted); background: transparent; font-size: 12px; transition: color .16s ease, background .16s ease; }
 .followup-questions button:hover { color: var(--ask-link); background: var(--ask-soft); }
-.composer { display: flex; align-items: flex-end; gap: 8px; padding: 8px; border: 1px solid var(--ask-border); border-radius: 12px; background: var(--ask-soft); transition: border-color .16s ease; }
+.composer { display: flex; align-items: flex-end; gap: 8px; padding: 8px; border: 1px solid var(--ask-control-border); border-radius: 12px; background: var(--ask-soft); transition: border-color .16s ease; }
 .composer:focus-within { border-color: var(--ask-accent-light); outline: 1px solid var(--ask-accent-light); }
 .composer textarea { display: block; flex: 1; min-width: 0; min-height: 40px; max-height: 112px; padding: 8px 4px; border: 0; outline: none; resize: none; background: transparent; color: var(--ask-text); font: inherit; font-size: 14px; line-height: 24px; scrollbar-width: thin; }
 .composer textarea::placeholder { color: var(--ask-muted); opacity: 1; }
@@ -565,8 +575,6 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--ask-acce
 .send-button:hover:not(:disabled) { opacity: .85; }
 .send-button:disabled { background: var(--ask-border); color: var(--ask-muted); }
 .composer-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; margin-top: 8px; font-size: 11px; line-height: 1.5; color: var(--ask-muted); }
-.composer-meta p { margin: 0; }
-.session-note { white-space: nowrap; }
 @keyframes ask-thinking { 0%, 60%, 100% { opacity: .35; } 30% { opacity: 1; } }
 @keyframes ask-answer-in { from { opacity: .7; } to { opacity: 1; } }
 /* Keep clear of the portfolio's vertical location label. */

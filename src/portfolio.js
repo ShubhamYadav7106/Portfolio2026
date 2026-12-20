@@ -7,14 +7,23 @@ const colors = {
 
 // Transitions
 const transitions = {
-    active: true, // activate for all sections
-    onlyLanding: false, // activate only for initial load of landing page
+    active: true, // activate scroll reveals in the sections after the hero
     showOnce: true, // transition only once
     thresholdOption: 0.2 // indicates at what percentage of the sections visibility the transition should start
 }
 
 // Splash Screen
-const splashScreen = true // recommended: for best behavior after refresh
+const splashScreen = true // animate the navbar monogram on startup
+
+export const heroClasses = {
+    section: 'min-h-[60vh] w-full flex justify-center mb-6 md:mb-10 lg:mb-20',
+    layout: 'flex items-center space-x-0 space-y-7 md:space-y-0 md:space-x-7 flex-col md:flex-row m-auto',
+    portrait: 'w-64 h-64 md:w-72 md:h-72 lg:w-96 lg:h-96 object-cover rounded-tl-[100px] rounded-tr-[30px] rounded-br-[100px] rounded-bl-[30px] shadow-md',
+    copy: 'flex flex-col space-y-2',
+    intro: 'text-lg lg:text-xl',
+    name: 'text-2xl lg:text-4xl font-bold',
+    message: 'text-sm lg:text-base text-slate-500 dark:text-slate-300',
+}
 
 // --- 👋 Greeting Section ---
 const education = {
@@ -32,7 +41,7 @@ message:
         link: "images/initials.png", // use relative path from  parent directory -> ex: images/image.ext
         custom: true // takes precedence over image logo and allows for custom HTML logo (./components/Navbar.vue)
     },
-    portraitLink: 'images/recentportrait.png'
+    portraitLink: 'images/recentportrait.jpeg'
 }
 
 const socialMediaLinks = {

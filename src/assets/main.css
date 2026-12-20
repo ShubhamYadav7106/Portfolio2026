@@ -1,11 +1,9 @@
-/* replace with your own fonts if need be */
-@import url('https://fonts.googleapis.com/css2?family=Reenie+Beanie&family=Source+Code+Pro');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 #app {
+    --portfolio-focus: #4305ba;
     font-family: 'Source Code Pro', monospace; /* update if importing a different font than the one above */
     font-size: 16px; /* update if needed (16px is the standard for modern browsers) */
     height: 100%;
@@ -14,6 +12,21 @@
     scroll-behavior: smooth;
     -webkit-user-select: none;
     user-select: none;
+}
+
+html.dark #app { --portfolio-focus: #a78bfa; }
+
+:where(#app) :where(a[href], button, input, textarea, select):focus-visible {
+    outline: 2px solid var(--portfolio-focus);
+    outline-offset: 3px;
+    scroll-margin-block: 8rem 5rem;
+}
+
+.reveal-with-focus:focus-within {
+    opacity: 1;
+    filter: none;
+    transform: none;
+    transition: none;
 }
 
 /* Keep editing and assistant answer/code copying available. */

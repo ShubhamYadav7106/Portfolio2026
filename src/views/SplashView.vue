@@ -1,5 +1,5 @@
 <template>
-    <div class="neural-splash" role="status" aria-label="Loading portfolio" aria-busy="true">
+    <div class="neural-splash" aria-hidden="true" @wheel.prevent>
         <div class="neural-stage">
             <canvas ref="canvas" aria-hidden="true" />
             <div ref="logo" class="neural-logo" aria-hidden="true">
@@ -22,8 +22,6 @@ const canvas = ref(null)
 const logo = ref(null)
 const signature = ref(null)
 const imageLogo = portfolio.greeting.logo.custom ? '' : new URL(`../assets/images/${portfolio.greeting.logo.link.replace(/^images\//, '')}`, import.meta.url).href
-// The parent reveals the page after formation; its 200ms leave transition
-// completes the full 1.8-second loading sequence.
 const formationDuration = 1600
 const points = []
 const edges = []
@@ -135,13 +133,10 @@ function render(now) {
 function reduceMotion() {
     if (!motion.matches) return
     cancelAnimationFrame(frame)
-    canvas.value.style.visibility = 'hidden'
-    logo.value.style.opacity = 1
 }
 
-onMounted(() => {
-    motion = window.matchMedia('(prefers-reduced-motion: reduce)')
-    if (motion.matches) { logo.value.style.opacity = 1; return }
+function startAnimation() {
+    if (motion.matches) return
     context = canvas.value.getContext('2d')
     if (!context) { logo.value.style.opacity = 1; return }
     const count = window.innerWidth < 640 ? 88 : 132
@@ -160,9 +155,13 @@ onMounted(() => {
     started = performance.now()
     frame = requestAnimationFrame(render)
     window.addEventListener('resize', resize, { passive: true })
+    document.fonts?.ready.then(() => { if (!disposed && !motion.matches) sampleLogo() })
+}
+
+onMounted(() => {
+    motion = window.matchMedia('(prefers-reduced-motion: reduce)')
     motion.addEventListener('change', reduceMotion)
-    // Reuse existing fonts without blocking or extending loading.
-    document.fonts?.ready.then(() => { if (!disposed) sampleLogo() })
+    startAnimation()
 })
 
 onBeforeUnmount(() => {
@@ -175,7 +174,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .neural-splash {
-    position: fixed; inset: 0; z-index: 50;
+    position: fixed; inset: 0; z-index: 50; touch-action: none;
     display: grid; place-items: center; overflow: hidden;
     background: #fff; font-size: 16px;
 }
@@ -188,8 +187,7 @@ onBeforeUnmount(() => {
 .neural-splash.neural-reveal-leave-to { opacity: 0; }
 @media (min-width: 768px) { .neural-splash { font-size: 20px; } }
 @media (prefers-reduced-motion: reduce) {
-    .neural-stage canvas { display: none; }
-    .neural-logo { opacity: 1; }
+    .neural-splash { display: none; }
     .neural-splash.neural-reveal-leave-active { transition: none; }
 }
 </style>

@@ -24,7 +24,7 @@ defineEmits(['update:modelValue'])
 .mode-option input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .mode-option > span { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; border: 1px solid transparent; border-radius: 8px; color: var(--ask-muted); font-size: 12px; white-space: nowrap; transition: background .16s ease, color .16s ease; }
 .mode-option svg { width: 16px; height: 16px; flex-shrink: 0; }
-.mode-option input:checked + span { color: var(--ask-link); background: var(--ask-bg); border-color: var(--ask-border); font-weight: 600; }
+.mode-option input:checked + span { color: var(--ask-link); background: var(--ask-bg); border-color: var(--ask-control-border); font-weight: 600; }
 .mode-option input:focus-visible + span { outline: 2px solid var(--ask-accent-light); outline-offset: 2px; }
 @media (max-width: 639px) { .mode-selector { margin-top: 8px; } .mode-option > span { min-height: 36px; } }
 @media (max-width: 359px) { .mode-option > span { font-size: 11px; gap: 4px; } }

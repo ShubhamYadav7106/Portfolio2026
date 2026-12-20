@@ -2,7 +2,7 @@ import './assets/main.css'
 
 import { createApp } from 'vue'
 import App from './App.vue'
-import router from './router'
+import router, { notifyAppMounted } from './router'
 
 const app = createApp(App)
 
@@ -12,4 +12,8 @@ import './icons'
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome' // configuring fontawesome icons
 app.component('font-awesome-icon', FontAwesomeIcon) // creating fontawesome component
 
-app.mount('#app')
+// Replace the public HTML only when the first route is ready to render.
+void router.isReady().then(() => {
+    app.mount('#app')
+    notifyAppMounted()
+})

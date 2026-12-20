@@ -2,22 +2,22 @@
     <section class="min-h-[30vh] md:min-h-[70vh] w-full flex flex-col" ref="contactSection" id="contact-section">
         <div class="relative flex py-5 items-center" :class="[visible ? 'translate-y-0 opacity-1 blur-0' : 'translate-y-4 opacity-0 blur-sm', 'transition-all motion-reduce:transition-none duration-500']">
             <div class="flex-grow border-t border-black dark:border-white border-1"></div>
-            <h1 class="text-3xl font-bold px-5">📭 Contact</h1>
+            <h2 class="text-3xl font-bold px-5">📭 Contact</h2>
             <div class="flex-grow border-t border-black dark:border-white border-1"></div>
         </div>
-            <div :class="['flex flex-col mt-2 md:mt-4 mb-4 transition-all motion-reduce:transition-none duration-500 delay-300', visible ? 'translate-y-0 opacity-1 blur-0' : 'translate-y-4 opacity-0 blur-sm']">
+            <div :class="['reveal-with-focus flex flex-col mt-2 md:mt-4 mb-4 transition-all motion-reduce:transition-none duration-500 delay-300', visible ? 'translate-y-0 opacity-1 blur-0' : 'translate-y-4 opacity-0 blur-sm']">
             <div v-if="content.formEmbedLink">
-                <iframe :src="content.formEmbedLink" frameborder="0" marginheight="0" marginwidth="0" class="mb-6 min-h-[40vh] w-full">Loading...</iframe>
+                <iframe :src="content.formEmbedLink" title="Contact form" frameborder="0" marginheight="0" marginwidth="0" class="mb-6 min-h-[40vh] w-full">Loading...</iframe>
             </div>
             <div v-else class="space-y-6 mx-auto">
-                <h1 class="text-3xl font-extrabold text-center">Get in Touch</h1>
+                <h3 class="text-3xl font-extrabold text-center">Get in Touch</h3>
                 <p v-for="msg in content.externalLink.note" class="text-slate-500 dark:text-slate-300">{{ msg }}<br/></p>
                 <div class="flex flex-col sm:flex-row items-center justify-center space-y-4 sm:space-x-5">
                     <template v-if="content.externalLink.link.email">
                         <a
                             :href="emailHref"
                             @click="handleEmailClick"
-                            class="email-button py-2 px-6 bg-transparent border border-button-color shadow-sm shadow-button-color text-button-color hover:text-white hover:bg-button-color duration-300 focus:bg-button-color focus:text-white active:bg-button-color active:text-white"
+                            class="email-button py-2 px-6 bg-transparent border border-button-color dark:border-violet-400 shadow-sm shadow-button-color text-button-color dark:text-violet-400 hover:text-white dark:hover:text-white hover:bg-button-color duration-300 focus:bg-button-color focus:text-white dark:focus:text-white active:bg-button-color active:text-white dark:active:text-white"
                             :class="{ 'is-unfolding': emailUnfolding }"
                             aria-label="Send an Email"
                             :aria-disabled="emailPending ? 'true' : undefined"
@@ -44,11 +44,7 @@
                         </a>
                         <p class="text-sm mt-4 sm:mt-0 text-slate-500 dark:text-slate-300">{{ content.externalLink.responseTimeMessage }}</p>
                     </template>
-                    <template v-else>
-                        <a :href="content.externalLink.link.other" target="_blank">
-                            <button class="py-2 px-6 bg-transparent border border-button-color shadow-sm shadow-button-color text-button-color hover:text-white hover:bg-button-color focus:bg-button-color focus:text-white active:bg-button-color active:text-white duration-300">Reach Out</button>
-                        </a>
-                    </template>
+                    <a v-else-if="content.externalLink.link.other" :href="content.externalLink.link.other" target="_blank" class="py-2 px-6 bg-transparent border border-button-color dark:border-violet-400 shadow-sm shadow-button-color text-button-color dark:text-violet-400 hover:text-white dark:hover:text-white hover:bg-button-color focus:bg-button-color focus:text-white dark:focus:text-white active:bg-button-color active:text-white dark:active:text-white duration-300">Reach Out</a>
                 </div>
             </div>
         </div>
@@ -150,7 +146,7 @@ onBeforeUnmount(() => {
     --email-ink: #e8deff;
     --email-muted: #c0b3d7;
 }
-.email-button:focus-visible { outline: 2px solid var(--email-accent); outline-offset: 5px; }
+.email-button:focus-visible { outline: 2px solid var(--portfolio-focus); outline-offset: 5px; }
 .email-button.is-unfolding { z-index: 2; background: transparent; border-color: transparent; box-shadow: none; }
 .email-button-label { display: inline-block; }
 .is-unfolding .email-button-label { animation: email-label-rest 650ms both; }
@@ -210,7 +206,7 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
     .email-envelope { display: none; }
     .is-unfolding .email-button-label { animation: none; }
-    .email-button.is-unfolding { z-index: auto; border-color: var(--email-accent); box-shadow: 0 1px 2px var(--email-accent); }
+    .email-button.is-unfolding { z-index: auto; border-color: var(--portfolio-focus); box-shadow: 0 1px 2px var(--email-accent); }
     .email-button.is-unfolding:is(:hover, :focus, :active) { background: var(--email-accent); }
 }
 </style>

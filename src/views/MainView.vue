@@ -1,48 +1,15 @@
 <template>
-	<Transition name="neural-reveal"><SplashView v-if="showingSplash"/></Transition>
+	<Transition name="neural-reveal">
+		<SplashView v-if="showingSplash && playSplash" />
+	</Transition>
+	<div class="min-h-screen overscroll-contain bg-white dark:bg-slate-900 dark:text-slate-300 text-base md:text-xl" :inert="showingSplash && playSplash" :style="{ '--portfolio-accent': portfolio.colors.buttonColor }">
+		<Navbar show-transition :main-visible="!showingSplash" :dark-mode-active="darkModeActive" @toggle-dark="toggleDark" />
 
-	<div v-show="!showingSplash" class="min-h-screen overscroll-contain bg-white dark:bg-slate-900 dark:text-slate-300 text-base md:text-xl" :style="{ '--portfolio-accent': portfolio.colors.buttonColor }">
-		<Navbar :show-transition="showLanding" :main-visible="!showingSplash" :dark-mode-active="darkModeActive" @toggle-dark="toggleDark"/>
-
-		<div class="min-h-full mx-10">
+		<main class="min-h-full mx-10">
 			<div class="flex flex-col md:grid md:grid-cols-6 min-h-full">
-				<div class="col-span-1 flex-initial relative mx-auto md:mx-0 order-2 md:order-none">
-					<ul class="md:fixed md:bottom-0 mb-3 flex items-center space-x-8 md:flex-col md:space-y-4 md:space-x-0">
-						<li v-show="githubLink" :class="['transition-all motion-reduce:transition-none duration-500', showLanding ? 'translate-y-0 opacity-1' : '-translate-y-4 opacity-0']">
-							<a :href="githubLink" target="_blank" rel="noopener noreferrer" class="social-link social-github text-black dark:text-slate-300" aria-label="Shubham on GitHub">
-								<font-awesome-icon icon="fa-brands fa-github" class="social-icon h-8 w-8 md:h-12 md:w-12"></font-awesome-icon>
-								<span class="social-reveal" aria-hidden="true">
-									<svg class="git-branch" viewBox="0 0 32 28"><path pathLength="1" d="M7 22V6M7 18c0-9 18-1 18-12"/><circle cx="7" cy="5" r="2.5"/><circle cx="7" cy="23" r="2.5"/><circle cx="25" cy="5" r="2.5"/></svg>
-									<span>GitHub</span>
-								</span>
-							</a>
-						</li>
-						<li v-show="linkedinLink" :class="['transition-all motion-reduce:transition-none duration-500 delay-[100ms]', showLanding ? 'translate-y-0 opacity-1' : '-translate-y-4 opacity-0']">
-							<a :href="linkedinLink" target="_blank" rel="noopener noreferrer" class="social-link social-linkedin text-black dark:text-slate-300" aria-label="Shubham on LinkedIn">
-									<font-awesome-icon icon="fa-brands fa-linkedin" class="social-icon h-8 w-8 md:h-12 md:w-12"></font-awesome-icon>
-									<span class="social-reveal linkedin-reveal" aria-hidden="true"><span>LinkedIn</span><span class="social-arrow">↗</span></span>
-							</a>
-						</li>
-						<li v-show="mediumLink" :class="['transition-all motion-reduce:transition-none duration-500 delay-[150ms]', showLanding ? 'translate-y-0 opacity-1' : '-translate-y-4 opacity-0']">
-							<a :href="mediumLink" target="_blank">
-								<font-awesome-icon icon="fa-brands fa-medium" class="h-8 w-8 md:h-12 md:w-12 text-black transition ease-out hover:-translate-y-1 motion-reduce:hover:translate-y-0 duration-300 dark:text-slate-300"></font-awesome-icon>
-							</a>
-						</li>
-						<li v-show="stackoverflowLink" :class="['transition-all motion-reduce:transition-none duration-500 delay-[200ms]', showLanding ? 'translate-y-0 opacity-1' : '-translate-y-4 opacity-0']">
-							<a :href="stackoverflowLink" target="_blank">
-								<font-awesome-icon icon="fa-brands fa-stack-overflow" class="h-8 w-8 md:h-12 md:w-12 text-black transition ease-out hover:-translate-y-1 motion-reduce:hover:translate-y-0 duration-300 dark:text-slate-300"></font-awesome-icon>
-							</a>
-						</li>
-						<li v-show="xTwitterLink" :class="['transition-all motion-reduce:transition-none duration-500 delay-[200ms]', showLanding ? 'translate-y-0 opacity-1' : '-translate-y-4 opacity-0']">
-							<a :href="xTwitterLink" target="_blank">
-								<font-awesome-icon icon="fa-brands fa-x-twitter" class="h-8 w-8 md:h-12 md:w-12 text-black transition ease-out hover:-translate-y-1 motion-reduce:hover:translate-y-0 duration-300 dark:text-slate-300"></font-awesome-icon>
-							</a>
-						</li>
-					</ul>
-				</div>
-				<div class="col-span-4 flex-1 flex-col order-1 md:order-none">
+				<div class="col-span-4 flex-1 flex-col order-1 md:order-none md:col-start-2 md:row-start-1">
 					<div class="container mx-auto max-w-full 2xl:max-w-6xl">
-						<LandingView :content="portfolio.greeting" :show-transition="showLanding"/>
+						<LandingView :content="portfolio.greeting" />
 
 						<AboutView :content="portfolio.about" :transitions="portfolio.transitions" />
 
@@ -55,18 +22,53 @@
 						
 					</div>
 				</div>
-				<div class="hidden col-span-1 md:flex flex-initial relative order-2 text-center md:order-none">
-					<p :class="['fixed bottom-2 right-10 origin-top-right rotate-90 transition-all motion-reduce:transition-none duration-500', showLanding ? 'translate-y-0 opacity-1' : '-translate-y-4 opacity-0']">📍 Based in {{ portfolio.greeting.basedLocation }}</p>
+				<div class="col-span-1 flex-initial relative mx-auto md:mx-0 order-2 md:order-none md:col-start-1 md:row-start-1">
+					<ul class="md:fixed md:bottom-0 mb-3 flex items-center space-x-8 md:flex-col md:space-y-4 md:space-x-0">
+						<li v-show="githubLink">
+							<a :href="githubLink" target="_blank" rel="noopener noreferrer" class="social-link social-github text-black dark:text-slate-300" aria-label="Shubham on GitHub">
+								<font-awesome-icon icon="fa-brands fa-github" class="social-icon h-8 w-8 md:h-12 md:w-12"></font-awesome-icon>
+								<span class="social-reveal" aria-hidden="true">
+									<svg class="git-branch" viewBox="0 0 32 28"><path pathLength="1" d="M7 22V6M7 18c0-9 18-1 18-12"/><circle cx="7" cy="5" r="2.5"/><circle cx="7" cy="23" r="2.5"/><circle cx="25" cy="5" r="2.5"/></svg>
+									<span>GitHub</span>
+								</span>
+							</a>
+						</li>
+						<li v-show="linkedinLink">
+							<a :href="linkedinLink" target="_blank" rel="noopener noreferrer" class="social-link social-linkedin text-black dark:text-slate-300" aria-label="Shubham on LinkedIn">
+									<font-awesome-icon icon="fa-brands fa-linkedin" class="social-icon h-8 w-8 md:h-12 md:w-12"></font-awesome-icon>
+									<span class="social-reveal linkedin-reveal" aria-hidden="true"><span>LinkedIn</span><span class="social-arrow">↗</span></span>
+							</a>
+						</li>
+						<li v-show="mediumLink">
+							<a :href="mediumLink" target="_blank" aria-label="Shubham on Medium">
+								<font-awesome-icon icon="fa-brands fa-medium" class="h-8 w-8 md:h-12 md:w-12 text-black transition ease-out hover:-translate-y-1 motion-reduce:hover:translate-y-0 duration-300 dark:text-slate-300"></font-awesome-icon>
+							</a>
+						</li>
+						<li v-show="stackoverflowLink">
+							<a :href="stackoverflowLink" target="_blank" aria-label="Shubham on Stack Overflow">
+								<font-awesome-icon icon="fa-brands fa-stack-overflow" class="h-8 w-8 md:h-12 md:w-12 text-black transition ease-out hover:-translate-y-1 motion-reduce:hover:translate-y-0 duration-300 dark:text-slate-300"></font-awesome-icon>
+							</a>
+						</li>
+						<li v-show="xTwitterLink">
+							<a :href="xTwitterLink" target="_blank" aria-label="Shubham on X">
+								<font-awesome-icon icon="fa-brands fa-x-twitter" class="h-8 w-8 md:h-12 md:w-12 text-black transition ease-out hover:-translate-y-1 motion-reduce:hover:translate-y-0 duration-300 dark:text-slate-300"></font-awesome-icon>
+							</a>
+						</li>
+					</ul>
+				</div>
+				<div class="hidden col-span-1 md:flex flex-initial relative order-2 text-center md:order-none md:col-start-6 md:row-start-1">
+					<p class="fixed bottom-2 right-10 origin-top-right rotate-90">📍 Based in {{ portfolio.greeting.basedLocation }}</p>
 				</div>
 				
 			</div>
-		</div>
+		</main>
 	</div>
 	<AskShubhamWidget v-if="!showingSplash" ref="assistant" />
 </template>
 
 <script setup>
 import { defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import Navbar from '../components/Navbar.vue'
 import LandingView from './LandingView.vue'
@@ -80,21 +82,37 @@ import portfolio from '../portfolio'
 
 const AskShubhamWidget = defineAsyncComponent(() => import('../components/assistant/AskShubhamWidget.vue'))
 
+const { currentRoute } = useRouter()
+const initialRoute = currentRoute.value
+const isHistoryVisit = performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
 const showingSplash = ref(portfolio.splashScreen)
-const showLanding = ref(!(portfolio.transitions.active || portfolio.transitions.onlyLanding))
+const splashMotion = window.matchMedia('(prefers-reduced-motion: no-preference)')
+const playSplash = ref(splashMotion.matches)
 const darkModeActive = ref(false)
 const assistant = ref(null)
+let splashTimer
 
-const openAssistant = async () => {
+const openAssistant = async opener => {
+	showingSplash.value = false
 	// Reuse the lazy-loaded widget even if its chunk is still arriving.
 	await import('../components/assistant/AskShubhamWidget.vue')
 	await nextTick()
-	assistant.value?.open()
+	assistant.value?.open(opener)
 }
 
+const updateSplashMotion = event => { playSplash.value = event.matches }
+
 onMounted(() => {
-	splashScreen()
-	landingTransition()
+	splashMotion.addEventListener('change', updateSplashMotion)
+	if (showingSplash.value) {
+		splashTimer = window.setTimeout(() => {
+			// Settle the homepage position while the loader still covers it.
+			if (playSplash.value && !isHistoryVisit && !initialRoute.hash && currentRoute.value === initialRoute && window.scrollY !== 0) {
+				window.scrollTo({ left: 0, top: 0, behavior: 'instant' })
+			}
+			showingSplash.value = false
+		}, 1600)
+	}
 	useDark()
 })
 
@@ -104,27 +122,6 @@ const linkedinLink = portfolio.socialMediaLinks.linkedin
 const mediumLink = portfolio.socialMediaLinks.medium
 const stackoverflowLink = portfolio.socialMediaLinks.stackoverflow
 const xTwitterLink = portfolio.socialMediaLinks.xtwitter;
-
-const splashScreen = () => {
-	if (portfolio.splashScreen) {
-		setTimeout(() => {
-			showingSplash.value = false
-			void nextTick(() => window.scrollTo({ left: 0, top: 0, behavior: 'instant' }))
-		}, 1600)
-	}
-}
-
-const landingTransition = () => {
-	if (!showLanding.value && portfolio.splashScreen) {
-		setTimeout(() => {
-			showLanding.value = true
-		}, 1600)
-	} else if (!showLanding.value) {
-		setTimeout(() => {
-			showLanding.value = true
-		}, 500)
-	}
-}
 
 const useDark = () => {
 	// credit: https://tailwindcss.com/docs/dark-mode#supporting-system-preference-and-manual-selection
@@ -178,13 +175,18 @@ const toggleDark = async event => {
 	}
 }
 
-onBeforeUnmount(() => { themeReveal?.skipTransition(); document.documentElement.classList.remove('theme-revealing') })
+onBeforeUnmount(() => {
+	splashMotion.removeEventListener('change', updateSplashMotion)
+	window.clearTimeout(splashTimer)
+	themeReveal?.skipTransition()
+	document.documentElement.classList.remove('theme-revealing')
+})
 
 </script>
 
 <style scoped>
 .social-link { position: relative; display: inline-flex; vertical-align: middle; border-radius: 5px; -webkit-tap-highlight-color: transparent; }
-.social-link:focus-visible { outline: 2px solid var(--portfolio-accent); outline-offset: 6px; }
+.social-link:focus-visible { outline: 2px solid var(--portfolio-focus); outline-offset: 6px; }
 .social-icon { transition: transform .4s cubic-bezier(.22, 1, .36, 1); }
 .social-reveal { position: absolute; left: calc(100% + 12px); top: 50%; display: flex; align-items: center; gap: 8px; padding: 7px 11px; border: 1px solid currentColor; border-radius: 6px; background: white; font-size: 12px; line-height: 1.4; white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-6px, -50%); clip-path: inset(0 100% 0 0); transition: opacity .18s ease, transform .38s cubic-bezier(.22, 1, .36, 1), clip-path .45s cubic-bezier(.22, 1, .36, 1); z-index: 12; }
 :global(html.dark .social-reveal) {

@@ -1,11 +1,12 @@
 import { createRouter, createWebHistory, START_LOCATION } from 'vue-router'
+import { nextTick } from 'vue'
 import MainView from '../views/MainView.vue'
 
-// Ignore restored positions and incoming anchors only during page startup.
+// Keep restoration under router control without removing shared section URLs.
 window.history.scrollRestoration = 'manual'
-if (window.location.hash) {
-    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
-}
+let resolveAppMounted
+const appMounted = new Promise(resolve => { resolveAppMounted = resolve })
+export const notifyAppMounted = () => resolveAppMounted()
 
 const router = createRouter({
     history: createWebHistory(import.meta.env.BASE_URL),
@@ -16,36 +17,45 @@ const router = createRouter({
             component: MainView
         }
     ],
-    scrollBehavior(to, from, savedPosition) {
-        if (from === START_LOCATION) {
-            return { left: 0, top: 0, behavior: 'instant' }
+    async scrollBehavior(to, from, savedPosition) {
+        const initialNavigation = from === START_LOCATION
+        if (initialNavigation) {
+            // isReady resolves before mount, so waiting here does not delay rendering.
+            await appMounted
+            await nextTick()
+            if (router.currentRoute.value.fullPath !== to.fullPath) return false
         }
-        if (to.hash && to.hash == '#landing-page') {
+
+        if (savedPosition && (!initialNavigation || performance.getEntriesByType('navigation')[0]?.type === 'back_forward')) {
+            return { ...savedPosition, behavior: 'instant' }
+        }
+
+        if (!to.hash) return initialNavigation ? { left: 0, top: 0, behavior: 'instant' } : false
+
+        const target = document.getElementById(to.hash.slice(1))
+        if (!target?.matches('section') || !target.closest('main')) {
+            return initialNavigation ? { left: 0, top: 0, behavior: 'instant' } : false
+        }
+
+        const behavior = !initialNavigation && window.matchMedia('(prefers-reduced-motion: no-preference)').matches
+            ? 'smooth' : 'instant'
+        if (target.id === 'landing-page') {
             return {
                 top: 0,
-                behavior: window.matchMedia('(prefers-reduced-motion: no-preference)').matches ? 'smooth' : 'instant'
+                behavior
             }
         }
-        if (to.hash) {
-            return {
-                el: to.hash,
-                top: isScrollingUp(to.hash) ? getOffsetHeight() : 0,
-                behavior: window.matchMedia('(prefers-reduced-motion: no-preference)').matches ? 'smooth' : 'instant'
-            }
+        return {
+            el: target,
+            top: initialNavigation || target.getBoundingClientRect().top < 0 ? getOffsetHeight() : 0,
+            behavior
         }
     },
 })
 
-let isScrollingUp = (elem_id) => {
-  const elem = document.querySelector(elem_id)
-  const toScrollPos = elem.getBoundingClientRect().top
-
-  return toScrollPos < 0
-}
-
 let getOffsetHeight = () => {
   const nav = document.querySelector('nav')
-  const navHeight = nav.getBoundingClientRect().height + 25
+  const navHeight = (nav?.getBoundingClientRect().height ?? 0) + 25
 
   return navHeight
 }

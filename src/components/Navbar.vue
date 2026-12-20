@@ -1,12 +1,12 @@
 <template>
-    <nav class="block w-full sticky top-0 z-10 transition-all duration-300" :class="{ '-translate-y-full absolute': !showNavbar }" id="navbar">
+    <nav id="navbar" class="block w-full sticky top-0 z-10 transition-all duration-300 focus-within:sticky focus-within:translate-y-0" :class="{ '-translate-y-full absolute': !showNavbar }" @keydown.esc="onMenuEscape" @focusout="onNavFocusOut">
         <!-- Navbar Body -->
-        <div class="flex flex-wrap items-center justify-between px-9 md:py-4 bg-white/[.9] dark:bg-slate-900 backdrop-blur-sm transition-shadow duration-300" :class="{ 'shadow-lg dark:bg-slate-900/[.8]': !hideNavShadow }">
+        <div class="flex flex-wrap items-center justify-between px-9 md:py-4 bg-white/[.9] dark:bg-slate-900 backdrop-blur-sm transition-shadow duration-300" :class="{ 'shadow-lg dark:bg-slate-900/[.9]': !hideNavShadow }">
             <!-- Logo -->
             <router-link to="/#landing-page" class="signature-link" aria-label="Shubham Yadav — home" @pointerdown="redrawSignature" @focus="redrawSignature">
                 <div :class="['transition-all motion-reduce:transition-none duration-500', showTransition ? 'opacity-1 blur-0' : 'opacity-0 blur-sm']">
                     <div v-if="!portfolio.greeting.logo.custom">
-                        <img :src="getImageUrl(portfolio.greeting.logo.link)" class="scale-75 md:scale-100 origin-left drop-shadow-lg" id="logo-img"/>
+                        <img :src="getImageUrl(portfolio.greeting.logo.link)" class="scale-75 md:scale-100 origin-left drop-shadow-lg" id="logo-img" alt=""/>
                     </div>
                     <!-- Custom Logo -->
                     <div v-else class="drop-shadow-lg">
@@ -22,32 +22,28 @@
                 </div>
             </router-link>
 
-            <button @click="dropDownActive = !dropDownActive" :class="['inline-flex items-center p-2 ml-3 text-sm text-gray-500 xl:hidden transition-all motion-reduce:transition-none duration-500', showTransition ? 'opacity-1 blur-0' : 'opacity-0 blur-sm']">
-                <div v-if="!dropDownActive">
-                    <Bars2Icon class="h-10 w-10 dark:fill-slate-300"/>
-                </div>
-                <div v-else>
-                    <XMarkIcon class="h-10 w-10 dark:fill-slate-300"/>
-                </div>
+            <button ref="menuButton" type="button" :aria-label="dropDownActive ? 'Close navigation menu' : 'Open navigation menu'" :aria-expanded="dropDownActive" :aria-controls="mobileNavId" @click="dropDownActive = !dropDownActive" :class="['inline-flex items-center p-2 ml-3 text-sm text-gray-500 xl:hidden transition-all motion-reduce:transition-none duration-500', showTransition ? 'opacity-1 blur-0' : 'opacity-0 blur-sm']">
+                <Bars2Icon v-if="!dropDownActive" class="h-10 w-10 dark:fill-slate-300" aria-hidden="true" />
+                <XMarkIcon v-else class="h-10 w-10 dark:fill-slate-300" aria-hidden="true" />
             </button>
 
             <div class="hidden w-full xl:block xl:w-auto items-center" id="navbar-default">
                 <ul class="font-medium flex flex-col p-4 xl:p-0 mt-4 xl:flex-row xl:space-x-8 xl:mt-0">
                     <li :class="['transition-all motion-reduce:transition-none duration-500 delay-[50ms]', showTransition ? 'translate-y-0 opacity-1' : '-translate-y-4 opacity-0']">
-                        <router-link class="block py-2 pl-3 pr-4 hover:text-link-color" to="/#about-section">About</router-link>
+                        <router-link class="block py-2 pl-3 pr-4 hover:text-link-color dark:hover:text-violet-400" to="/#about-section">About</router-link>
                     </li>
                     <li :class="['transition-all motion-reduce:transition-none duration-500 delay-[100ms]', showTransition ? 'translate-y-0 opacity-1' : '-translate-y-4 opacity-0']">
-                        <router-link class="block py-2 pl-3 pr-4 hover:text-link-color" to="/#experience-section">Experience</router-link>
+                        <router-link class="block py-2 pl-3 pr-4 hover:text-link-color dark:hover:text-violet-400" to="/#experience-section">Experience</router-link>
                     </li>
                     <li :class="['transition-all motion-reduce:transition-none duration-500 delay-[150ms]', showTransition ? 'translate-y-0 opacity-1' : '-translate-y-4 opacity-0']">
-                        <router-link class="block py-2 pl-3 pr-4 hover:text-link-color" to="/#work-section">Work</router-link>
+                        <router-link class="block py-2 pl-3 pr-4 hover:text-link-color dark:hover:text-violet-400" to="/#work-section">Work</router-link>
                     </li>
                     <li :class="['transition-all motion-reduce:transition-none duration-500 delay-[200ms]', showTransition ? 'translate-y-0 opacity-1' : '-translate-y-4 opacity-0']">
-                        <router-link class="block py-2 pl-3 pr-4 hover:text-link-color" to="/#contact-section">Contact</router-link>
+                        <router-link class="block py-2 pl-3 pr-4 hover:text-link-color dark:hover:text-violet-400" to="/#contact-section">Contact</router-link>
                     </li>
                     <li :class="['transition-all motion-reduce:transition-none duration-500 delay-[250ms]', showTransition ? 'translate-y-0 opacity-1' : '-translate-y-4 opacity-0']">
                         <a :href="portfolio.greeting.resumeLink" target="_blank" rel="noopener noreferrer" class="resume-link">
-                            <span class="resume-button block py-2 px-6 bg-transparent border border-button-color shadow-sm shadow-button-color text-button-color transition ease-in-out hover:bg-button-color hover:text-white hover:dark:text-slate-300 focus:bg-button-color focus:text-white active:bg-button-color active:text-white duration-300">
+                            <span class="resume-button block py-2 px-6 bg-transparent border border-button-color shadow-sm shadow-button-color text-button-color dark:text-violet-400 dark:border-violet-400 transition ease-in-out hover:bg-button-color hover:text-white dark:hover:text-white focus:bg-button-color focus:text-white dark:focus:text-white active:bg-button-color active:text-white duration-300">
                                 <svg class="resume-trace" aria-hidden="true"><rect width="100%" height="100%" pathLength="1"/></svg>
                                 <span class="resume-sheet" aria-hidden="true"><svg viewBox="0 0 18 22"><path d="M3 1h8l4 4v16H3zM11 1v5h4M6 10h6M6 13h6M6 16h4"/></svg></span>
                                 <span class="resume-label">Resume</span>
@@ -55,8 +51,8 @@
                         </a>
                     </li>
                     <li :class="['transition-all motion-reduce:transition-none duration-500 delay-[250ms]', showTransition ? 'translate-y-0 opacity-1' : '-translate-y-4 opacity-0']">
-                        <button class="theme-toggle block py-2" :class="{ 'is-dark': darkModeActive }" :aria-label="darkModeActive ? 'Switch to light theme' : 'Switch to dark theme'" :aria-pressed="darkModeActive" @click="$emit('toggle-dark', $event)">
-                            <span class="theme-glyph"><SunIcon class="theme-sun h-7 w-7 text-slate-400" aria-hidden="true"/><MoonIcon class="theme-moon h-7 w-7 text-slate-300" aria-hidden="true"/></span>
+                        <button type="button" class="theme-toggle block py-2" :class="{ 'is-dark': darkModeActive }" :aria-label="darkModeActive ? 'Switch to light theme' : 'Switch to dark theme'" @click="$emit('toggle-dark', $event)">
+                            <span class="theme-glyph"><SunIcon class="theme-sun h-7 w-7 text-slate-500" aria-hidden="true"/><MoonIcon class="theme-moon h-7 w-7 text-slate-300" aria-hidden="true"/></span>
                         </button>
                     </li>
                 </ul>
@@ -65,19 +61,19 @@
 
         <!-- Navbar Dropdown Area -->
         <NavTransition>
-            <div v-show="dropDownActive" class="block w-full absolute xl:hidden px-9 pb-4 bg-white/[.9] dark:bg-slate-900/[.8] backdrop-blur-sm">
+            <div :id="mobileNavId" :key="mobileNavId" v-show="dropDownActive" :inert="!dropDownActive || undefined" class="mobile-navigation block w-full absolute xl:hidden px-9 pb-4 bg-white/[.9] dark:bg-slate-900/[.9] backdrop-blur-sm">
                 <ul>
                     <li>
-                        <router-link class="block py-5  hover:text-link-color" to="/#about-section">😎 About</router-link>
+                        <router-link class="block py-5  hover:text-link-color dark:hover:text-violet-400" to="/#about-section" @click="navigateFromDropdown">😎 About</router-link>
                     </li>
                     <li>
-                        <router-link class="block py-5  hover:text-link-color" to="/#experience-section">🛡️ Experience</router-link>
+                        <router-link class="block py-5  hover:text-link-color dark:hover:text-violet-400" to="/#experience-section" @click="navigateFromDropdown">🛡️ Experience</router-link>
                     </li>
                     <li>
-                        <router-link class="block py-5  hover:text-link-color" to="/#work-section">💻 Work</router-link>
+                        <router-link class="block py-5  hover:text-link-color dark:hover:text-violet-400" to="/#work-section" @click="navigateFromDropdown">💻 Work</router-link>
                     </li>
                     <li>
-                        <router-link class="block py-5  hover:text-link-color" to="/#contact-section">📭 Contact</router-link>
+                        <router-link class="block py-5  hover:text-link-color dark:hover:text-violet-400" to="/#contact-section" @click="navigateFromDropdown">📭 Contact</router-link>
                     </li>
                     <li>
                         <a :href="portfolio.greeting.resumeLink" target="_blank" rel="noopener noreferrer" class="resume-link">
@@ -90,8 +86,8 @@
                     </li>
                     <li>
                         <div class="block w-full text-center py-2 mt-5">
-                            <button class="theme-toggle block py-2" :class="{ 'is-dark': darkModeActive }" :aria-label="darkModeActive ? 'Switch to light theme' : 'Switch to dark theme'" :aria-pressed="darkModeActive" @click="$emit('toggle-dark', $event)">
-                                <span class="theme-glyph"><SunIcon class="theme-sun h-7 w-7 text-slate-400" aria-hidden="true"/><MoonIcon class="theme-moon h-7 w-7 text-slate-300" aria-hidden="true"/></span>
+                            <button type="button" class="theme-toggle block py-2" :class="{ 'is-dark': darkModeActive }" :aria-label="darkModeActive ? 'Switch to light theme' : 'Switch to dark theme'" @click="$emit('toggle-dark', $event)">
+                                <span class="theme-glyph"><SunIcon class="theme-sun h-7 w-7 text-slate-500" aria-hidden="true"/><MoonIcon class="theme-moon h-7 w-7 text-slate-300" aria-hidden="true"/></span>
                             </button>
                         </div>
                     </li>
@@ -108,6 +104,8 @@ import NavTransition from './transitions/NavTransition.vue';
 import portfolio from '../portfolio'
 
 const dropDownActive = ref(false)
+const menuButton = ref(null)
+const mobileNavId = `mobile-navigation-${useId()}`
 const showNavbar = ref(true)
 const prevScrollPosition = ref(0)
 
@@ -119,6 +117,26 @@ const props = defineProps({
     darkModeActive: Boolean
 })
 defineEmits(['toggle-dark'])
+
+function onMenuEscape(event) {
+    if (!dropDownActive.value) return
+    event.stopPropagation()
+    dropDownActive.value = false
+    menuButton.value?.focus()
+}
+
+function onNavFocusOut(event) {
+    if (!event.currentTarget.contains(event.relatedTarget)) dropDownActive.value = false
+}
+
+function navigateFromDropdown(event) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    dropDownActive.value = false
+    if (event.detail !== 0) return
+    const section = document.getElementById(event.currentTarget.hash.slice(1))
+    section?.setAttribute('tabindex', '-1')
+    section?.focus({ preventScroll: true })
+}
 
 const signatureSurface = ref(null)
 const signatureMask = ref(null)
@@ -231,7 +249,7 @@ let onScroll = () => {
 
     showNavbar.value = currScrollPosition < prevScrollPosition.value
     prevScrollPosition.value = currScrollPosition
-    dropDownActive.value = false
+    if (!menuButton.value?.closest('nav')?.querySelector(':focus-visible')) dropDownActive.value = false
 }
 
 // Static Images
@@ -242,8 +260,10 @@ let getImageUrl = (path) => {
 </script>
 
 <style scoped>
+.mobile-navigation { max-height: calc(100vh - 7rem); max-height: calc(100dvh - 7rem); overflow-y: auto; }
 .signature-definitions { position: absolute; pointer-events: none; }
-.signature-link:focus-visible { outline: 2px solid #5301c5; outline-offset: 5px; border-radius: 4px; }
+.signature-link { position: relative; }
+.signature-link:focus-visible { outline: 2px solid var(--portfolio-focus); outline-offset: 5px; border-radius: 4px; }
 .theme-toggle { border-radius: 50%; -webkit-tap-highlight-color: transparent; }
 .theme-glyph { display: block; position: relative; width: 28px; height: 28px; }
 .theme-glyph svg { position: absolute; inset: 0; transform-origin: center; transition: transform .58s cubic-bezier(.22, 1, .36, 1), opacity .35s ease, clip-path .5s ease, color .2s; }
@@ -251,8 +271,8 @@ let getImageUrl = (path) => {
 .theme-moon { opacity: 0; transform: rotate(-70deg) scale(.45); clip-path: circle(0% at 70% 25%); }
 .is-dark .theme-sun { opacity: 0; transform: rotate(100deg) scale(.45); clip-path: circle(0% at 25% 70%); }
 .is-dark .theme-moon { opacity: 1; transform: rotate(0) scale(1); clip-path: circle(75% at 50% 50%); }
-.theme-toggle:is(:hover, :focus-visible) svg { color: var(--portfolio-accent); }
-.theme-toggle:focus-visible, .resume-link:focus-visible { outline: 2px solid var(--portfolio-accent); outline-offset: 5px; }
+.theme-toggle:is(:hover, :focus-visible) svg { color: var(--portfolio-focus); }
+.theme-toggle:focus-visible, .resume-link:focus-visible { outline: 2px solid var(--portfolio-focus); outline-offset: 5px; }
 .resume-link { display: block; }
 .resume-button { position: relative; isolation: isolate; }
 .resume-trace { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }

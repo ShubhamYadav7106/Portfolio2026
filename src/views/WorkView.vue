@@ -1,24 +1,24 @@
 <template>
     <section class="min-h-[40vh] md:min-h-[60vh] w-full" ref="workSection" id="work-section">
-        <div class="relative flex py-5 items-center" :class="[visible ? 'translate-y-0 opacity-1 blur-0' : 'translate-y-4 opacity-0 blur-sm', 'transition-all motion-reduce:transition-none duration-500']">
-            <h1 class="text-3xl font-bold pr-2 sm:pr-5">💻 Work</h1>
+        <div class="reveal-with-focus relative flex py-5 items-center" :class="[visible ? 'translate-y-0 opacity-1 blur-0' : 'translate-y-4 opacity-0 blur-sm', 'transition-all motion-reduce:transition-none duration-500']">
+            <h2 class="text-3xl font-bold pr-2 sm:pr-5">💻 Work</h2>
             <div class="flex-grow border-t border-black dark:border-white border-1"></div>
-            <a :href="portfolio.archiveLink" class="pl-2 sm:pl-5 hover:text-link-color text-right text-sm" target="_blank">Visit Archive</a>
+            <a :href="portfolio.archiveLink" class="pl-2 sm:pl-5 hover:text-link-color dark:hover:text-violet-400 text-right text-sm" target="_blank">Visit Archive</a>
         </div>
-        <div :class="['flex flex-col space-y-12 mb-12 md:mb-20 lg:mb-36 transition-all motion-reduce:transition-none duration-500 delay-300', visible ? 'translate-y-0 opacity-1 blur-0' : 'translate-y-4 opacity-0 blur-sm']">
+        <div :class="['reveal-with-focus flex flex-col space-y-12 mb-12 md:mb-20 lg:mb-36 transition-all motion-reduce:transition-none duration-500 delay-300', visible ? 'translate-y-0 opacity-1 blur-0' : 'translate-y-4 opacity-0 blur-sm']">
             <WorkUnit
                 v-for="(project, index) in projInitial"
                 :key="index" :project="project"
-                @open-assistant="$emit('open-assistant')"
+                @open-assistant="$emit('open-assistant', $event)"
             />
             <WorkUnit
                 v-if="showMore"
                 v-for="(project, index) in remainingProjects"
                 :key="index" :project="project"
-                @open-assistant="$emit('open-assistant')"
+                @open-assistant="$emit('open-assistant', $event)"
             />
 
-            <button v-show="showPreview" @click="toggleShowMore" class="w-52 py-2 px-6 mx-auto mt-10 bg-transparent border border-button-color text-button-color shadow-sm shadow-button-color transition ease-in-out hover:bg-button-color hover:text-white focus:bg-button-color focus:text-white active:bg-button-color active:text-white duration-300">
+            <button v-show="showPreview" type="button" :aria-expanded="showMore" @click="toggleShowMore" class="w-52 py-2 px-6 mx-auto mt-10 bg-transparent border border-button-color dark:border-violet-400 text-button-color dark:text-violet-400 shadow-sm shadow-button-color transition ease-in-out hover:bg-button-color hover:text-white dark:hover:text-white focus:bg-button-color focus:text-white dark:focus:text-white active:bg-button-color active:text-white dark:active:text-white duration-300">
                 {{ showMore ? "Show Less" : "Show More" }}
             </button>
         </div>
