@@ -531,7 +531,7 @@ test('Drive resume mapping preserves provenance and company/project boundaries',
   const facts = dataset.facts.filter(fact => isEligibleFact(fact))
   const owner = facts.find(fact => fact.id === 'profile-name')
   assert.ok(isResumeFact(owner))
-  assert.match(JSON.stringify(owner.sources), /1ARvhNkEP-9RbeJEtJw5ZeZV5SM4qkt03/)
+  assert.match(JSON.stringify(owner.sources), /1OTSH-yEkgKndaQtknpWKdsMSabMlAo4y/)
   const mixed = facts.find(fact => fact.id === 'draft-8396a1422e64-projects-0-description')
   assert.equal(isResumeFact(mixed), false)
   assert.equal(mixed.status, 'verified')
@@ -555,7 +555,7 @@ test('Drive resume mapping preserves provenance and company/project boundaries',
   assert.ok(context.filter(fact => /project_/.test(fact.kind)).every(fact => fact.section === 'project'))
   assert.doesNotMatch(JSON.stringify(context), /approvalReference|Neuro TEN|15%|20%|6 months/)
   const resumeLink = facts.find(fact => fact.id === 'resume')
-  assert.equal(resumeLink.value, 'https://drive.google.com/file/d/1ARvhNkEP-9RbeJEtJw5ZeZV5SM4qkt03/view?usp=sharing')
+  assert.equal(resumeLink.value, 'https://drive.google.com/file/d/1OTSH-yEkgKndaQtknpWKdsMSabMlAo4y/view?usp=sharing')
   assert.ok(dataset.facts.filter(fact => ['draft-8396a1422e64-experience-summary', 'draft-8396a1422e64-experience-0-highlights-3', 'draft-8396a1422e64-experience-1-highlights-2'].includes(fact.id)).every(fact => fact.status === 'pending_review'))
 })
 

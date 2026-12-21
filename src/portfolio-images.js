@@ -14,10 +14,13 @@ const imageData = {
         width: 611, height: 423, smaller: [400],
         alt: 'Store admin dashboard with product, order, and user counts',
     },
-    'ask-shubham-ai-01.png': { width: 1440, height: 901, smaller: [400, 640, 960], alt: '' },
-    'ask-shubham-ai-interface.png': {
+    'sy-ai-brand.svg': {
+        width: 1440, height: 810, smaller: [], original: true,
+        alt: 'S.Y. AI branding with the titanium-silver robot on a deep navy background. Your intelligent companion for Recruiter and General AI modes.',
+    },
+    'sy-ai-showcase.webp': {
         width: 1440, height: 810, smaller: [400, 640, 960],
-        alt: 'Recruiter Mode chat panel with suggested questions and a message field',
+        alt: 'S.Y. AI promotional illustration with a titanium-silver robot beside a laptop showing the assistant interface',
     },
     'crm-rep.png': {
         width: 735, height: 576, smaller: [], original: true,

@@ -33,10 +33,10 @@ async function copyCode(block, index) {
 </script>
 
 <template>
-  <article class="chat-message" :class="`chat-message--${message.role}`" :aria-label="message.role === 'user' ? 'You' : 'Ask Shubham AI'">
+  <article class="chat-message" :class="`chat-message--${message.role}`" :aria-label="message.role === 'user' ? 'You' : 'S.Y. AI'">
     <div v-if="message.role === 'assistant'" class="message-byline">
       <AssistantMark class="message-mark" />
-      <span>Ask Shubham AI</span>
+      <span>S.Y. AI</span>
     </div>
     <div v-if="markdownAnswer" class="markdown-content">
       <template v-for="(block, index) in markdown" :key="index">
@@ -83,14 +83,14 @@ async function copyCode(block, index) {
 
 <style scoped>
 .chat-message { min-width: 0; max-width: 100%; overflow-wrap: anywhere; margin: 0 0 24px; font-size: 14px; line-height: 1.7; }
-.chat-message--user { margin-left: 24px; padding: 10px 14px; background: var(--ask-soft); color: var(--ask-text); border-radius: 12px 12px 4px 12px; }
-.message-byline { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--ask-muted); font-size: 12px; font-weight: 600; }
+.chat-message--user { width: fit-content; max-width: 88%; margin-left: auto; padding: 10px 14px; background: var(--ask-tint); color: var(--ask-text); border-radius: 12px 12px 4px 12px; }
+.message-byline { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--ask-text); font-size: 13px; font-weight: 600; }
 .streaming-status { margin: 8px 0 0; color: var(--ask-muted); font-size: 12px; }
-.streaming-status > span { display: inline-block; width: 1em; overflow: hidden; vertical-align: bottom; animation: streaming-ellipsis 1.2s steps(4, end) infinite; }
+.streaming-status > span { display: inline-block; width: 1em; overflow: hidden; vertical-align: bottom; animation: streaming-ellipsis 1.2s steps(4, end) infinite; animation-play-state: var(--ask-animation-state, running); }
 .streaming-status--interrupted { color: var(--ask-muted); }
-@keyframes streaming-ellipsis { from { width: 0; } to { width: 1em; } }
+@keyframes streaming-ellipsis { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @media (prefers-reduced-motion: reduce) { .streaming-status > span { animation: none; } }
-.message-mark { height: 20px; width: 20px; color: var(--ask-accent-light); }
+.message-mark { height: 20px; width: 25px; }
 .message-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .markdown-content { min-width: 0; overflow-wrap: anywhere; }
 .markdown-content p { margin: 0 0 10px; white-space: pre-wrap; }
@@ -128,7 +128,6 @@ async function copyCode(block, index) {
 .review-note { margin-top: 8px; color: var(--ask-muted); font-size: 11px; }
 @media (max-width: 639px) {
   .chat-message { margin-bottom: 20px; }
-  .chat-message--user { margin-left: 16px; }
   .code-block pre { padding: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .source-link { transition: none; } }

@@ -16,4 +16,7 @@ app.component('font-awesome-icon', FontAwesomeIcon) // creating fontawesome comp
 void router.isReady().then(() => {
     app.mount('#app')
     notifyAppMounted()
+}).finally(() => {
+    // Vue inserts the particle splash during mount, before the next paint.
+    document.documentElement.classList.remove('portfolio-booting')
 })

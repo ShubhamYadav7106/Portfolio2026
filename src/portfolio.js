@@ -19,10 +19,15 @@ export const heroClasses = {
     section: 'min-h-[60vh] w-full flex justify-center mb-6 md:mb-10 lg:mb-20',
     layout: 'flex items-center space-x-0 space-y-7 md:space-y-0 md:space-x-7 flex-col md:flex-row m-auto',
     portrait: 'w-64 h-64 md:w-72 md:h-72 lg:w-96 lg:h-96 object-cover rounded-tl-[100px] rounded-tr-[30px] rounded-br-[100px] rounded-bl-[30px] shadow-md',
-    copy: 'flex flex-col space-y-2',
+    copy: 'flex min-w-0 flex-col gap-2',
     intro: 'text-lg lg:text-xl',
-    name: 'text-2xl lg:text-4xl font-bold',
-    message: 'text-sm lg:text-base text-slate-500 dark:text-slate-300',
+    name: 'text-3xl lg:text-5xl font-bold leading-tight',
+    role: 'text-lg lg:text-xl font-semibold text-button-color dark:text-violet-400',
+    message: 'mt-1 text-sm lg:text-base leading-relaxed text-slate-600 dark:text-slate-300',
+    experience: 'mt-2 flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-300',
+    actions: 'mt-3 flex flex-wrap gap-3',
+    primaryAction: 'inline-flex min-h-[44px] items-center rounded-lg border border-button-color bg-button-color px-4 py-2 text-sm font-semibold text-white hover:bg-violet-800',
+    secondaryAction: 'inline-flex min-h-[44px] items-center rounded-lg border border-button-color px-4 py-2 text-sm font-semibold text-button-color hover:bg-violet-50 dark:border-violet-400 dark:text-violet-300 dark:hover:bg-violet-950',
 }
 
 // --- 👋 Greeting Section ---
@@ -33,10 +38,11 @@ const education = {
 const greeting = {
     intro: "Hello 👋, my name is",
     name: "Shubham Yadav",
-message:
-  `Full Stack Developer with a background in ${education.field} and 6 months of hands-on industry experience. Experienced in frontend and backend development, building and maintaining real-world web applications with a focus on performance, security, and user experience. Passionate about solving practical problems, writing clean and maintainable code, and collaborating with teams to deliver reliable solutions.`,
-  basedLocation: "India",
-    resumeLink: "https://drive.google.com/file/d/1CrqhVnvWa8Jp8soEbye5KS_yYXBpqMpF/view?usp=sharing", // recommended: google drive file share link (change to "anyone on the internet can view")
+    role: "Full Stack Developer",
+    message: "I build modern web applications and intelligent digital experiences with a focus on performance, security, and user experience.",
+    experience: "6 months of industry experience",
+    basedLocation: "India",
+    resumeLink: "https://drive.google.com/file/d/1OTSH-yEkgKndaQtknpWKdsMSabMlAo4y/view?usp=sharing", // recommended: google drive file share link (change to "anyone on the internet can view")
     logo: {
         link: "images/initials.png", // use relative path from  parent directory -> ex: images/image.ext
         custom: true // takes precedence over image logo and allows for custom HTML logo (./components/Navbar.vue)
@@ -53,6 +59,12 @@ const socialMediaLinks = {
 } // to add any additional social media links check out the README.md or src/icons.js file
 
 // --- 😎 About Section ---
+export const skillGroups = {
+    'AI & GenAI': ['Generative AI', 'LLM Integration', 'Prompt Engineering', 'AI Guardrails', 'Response Streaming', 'Knowledge Grounding'],
+    'Languages & Frontend': ['JavaScript', 'TypeScript', 'Python', 'React', 'Tailwind CSS', 'Redux Toolkit'],
+    'Backend & Database': ['Node.js', 'REST APIs', 'MongoDB'],
+}
+
 const about = {
     autobiography: [
         "I'm a developer who enjoys turning ideas into practical digital solutions. My interests include full-stack development, artificial intelligence, and exploring emerging technologies. I enjoy experimenting with new tools, building meaningful projects, and continuously improving my technical skills through hands-on experience."
@@ -165,21 +177,15 @@ const works = [
         alignLeft: false
     },
     {
-        projectName: "Ask Shubham AI – Intelligent Portfolio Assistant",
+        projectName: "S.Y. AI — Beyond the Portfolio",
         yearCompleted: "2026",
         description:
             "Developed a dual-mode AI portfolio assistant that provides contextual, knowledge-grounded responses about my skills, projects, and professional experience. Implemented LLM integration, verified knowledge retrieval, response streaming, conversation context management, automatic account fallback, and API rate limiting.",
         techStack:
             "Vue.js, JavaScript, Tailwind CSS, Groq API, Node.js, Cloudflare Workers, Cloudflare KV, LLM Integration.",
-        links: [
-            {
-                label: "Try Live AI",
-                type: "assistant"
-            }
-        ],
         imageLinks: [
-            "images/ask-shubham-ai-01.png",
-            "images/ask-shubham-ai-interface.png"
+            "images/sy-ai-brand.svg",
+            "images/sy-ai-showcase.webp"
         ],
         alignLeft: true
     },

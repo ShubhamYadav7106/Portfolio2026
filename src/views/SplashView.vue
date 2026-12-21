@@ -25,8 +25,13 @@ const imageLogo = portfolio.greeting.logo.custom ? '' : new URL(`../assets/image
 const formationDuration = 1600
 const points = []
 const edges = []
+const projected = []
+const depthOrder = []
 let targets = []
-let context, motion, frame, started, size, radius, disposed = false
+let context, motion, frame, started, size, radius, gradient, gradientDark
+let disposed = false
+let lastFrame, slowFrames = 0, smoothFrames = 0, thinConnections = false
+let resizePending = false
 
 const smooth = (from, to, value) => {
     const amount = Math.max(0, Math.min(1, (value - from) / (to - from)))
@@ -70,46 +75,77 @@ function resize() {
     size = canvas.value.getBoundingClientRect().width
     if (!size) return
     radius = size * .32
+    gradient = undefined
     const density = Math.min(window.devicePixelRatio || 1, window.innerWidth < 640 ? 1.5 : 2)
     canvas.value.width = canvas.value.height = Math.round(size * density)
     context.setTransform(density, 0, 0, density, 0, 0)
     sampleLogo()
 }
 
+function scheduleFrame() {
+    if (frame == null && !document.hidden && !motion.matches) frame = requestAnimationFrame(render)
+}
+
 function render(now) {
-    if (disposed || motion.matches) return
+    frame = undefined
+    if (disposed || motion.matches || document.hidden) return
+    if (resizePending) {
+        resizePending = false
+        resize()
+    }
+    if (lastFrame !== undefined) {
+        const interval = now - lastFrame
+        slowFrames = interval > 24 ? slowFrames + 2 : Math.max(0, slowFrames - 1)
+        smoothFrames = interval <= 20 ? smoothFrames + 1 : 0
+        if (slowFrames >= 10) thinConnections = true
+        if (smoothFrames >= 10) {
+            slowFrames = 0
+            thinConnections = false
+        }
+    }
+    lastFrame = now
     const elapsed = Math.min(now - started, formationDuration)
     const progress = elapsed / formationDuration
     const seconds = elapsed / 1000
     const morph = smooth(.50, .87, progress)
     const ink = smooth(.79, .93, progress)
+    if (ink === 1) {
+        context.clearRect(0, 0, size, size)
+        logo.value.style.opacity = 1
+        return
+    }
     const dark = document.documentElement.classList.contains('dark')
     const center = size / 2
     const turn = -.5 + seconds * .8
     const tilt = .24 + Math.sin(seconds * 1.3) * .12
     const cosY = Math.cos(turn), sinY = Math.sin(turn)
     const cosX = Math.cos(tilt), sinX = Math.sin(tilt)
-    const projected = points.map((point, index) => {
+    points.forEach((point, index) => {
         const wave = 1 + .045 * Math.sin(point.y * 5 + seconds * 2.2) * Math.cos(point.x * 3 - seconds * 1.5)
         const x = (point.x * cosY + point.z * sinY) * wave
         const rotatedZ = (point.z * cosY - point.x * sinY) * wave
         const y = point.y * cosX * wave - rotatedZ * sinX
         const z = point.y * sinX * wave + rotatedZ * cosX
         const perspective = 3.6 / (3.6 - z)
-        const target = targets[index] || { x: center, y: center }
-        return {
-            x: (center + x * radius * perspective) * (1 - morph) + target.x * morph,
-            y: (center - y * radius * perspective) * (1 - morph) + target.y * morph,
-            depth: (z + 1.15) / 2.3,
-        }
+        const target = targets[index]
+        const pixel = projected[index]
+        pixel.x = (center + x * radius * perspective) * (1 - morph) + (target?.x ?? center) * morph
+        pixel.y = (center - y * radius * perspective) * (1 - morph) + (target?.y ?? center) * morph
+        pixel.depth = (z + 1.15) / 2.3
+        depthOrder[index] = pixel
     })
     context.clearRect(0, 0, size, size)
-    const gradient = context.createLinearGradient(size * .2, 0, size * .8, size)
-    gradient.addColorStop(0, dark ? '#a78bfa' : '#fa3205')
-    gradient.addColorStop(1, dark ? '#7c3aed' : '#5301c5')
-    context.strokeStyle = context.fillStyle = gradient
+    if (!gradient || dark !== gradientDark) {
+        gradientDark = dark
+        gradient = context.createLinearGradient(size * .2, 0, size * .8, size)
+        gradient.addColorStop(0, dark ? '#a78bfa' : '#fa3205')
+        gradient.addColorStop(1, dark ? '#7c3aed' : '#5301c5')
+        context.strokeStyle = context.fillStyle = gradient
+    }
     const connections = Math.pow(1 - morph, 1.8) * (1 - ink)
-    for (const [first, second] of edges) {
+    const edgeStep = thinConnections ? 2 : 1
+    for (let index = 0; connections > 0 && index < edges.length; index += edgeStep) {
+        const [first, second] = edges[index]
         const a = projected[first], b = projected[second]
         const depth = (a.depth + b.depth) / 2
         context.globalAlpha = (.07 + depth * .35) * connections
@@ -119,20 +155,32 @@ function render(now) {
         context.lineTo(b.x, b.y)
         context.stroke()
     }
-    for (const point of projected.sort((a, b) => a.depth - b.depth)) {
-        context.globalAlpha = (.2 + point.depth * .8) * (1 - ink) * smooth(0, .09, progress)
+    const pointOpacity = (1 - ink) * smooth(0, .09, progress)
+    for (const point of depthOrder.sort((a, b) => a.depth - b.depth)) {
+        context.globalAlpha = (.2 + point.depth * .8) * pointOpacity
         context.beginPath()
         context.arc(point.x, point.y, (.65 + point.depth * 1.65) * (1 - morph * .35), 0, Math.PI * 2)
         context.fill()
     }
     context.globalAlpha = 1
     logo.value.style.opacity = ink
-    if (elapsed < formationDuration) frame = requestAnimationFrame(render)
+    scheduleFrame()
 }
 
-function reduceMotion() {
-    if (!motion.matches) return
+function stopFrame() {
     cancelAnimationFrame(frame)
+    frame = undefined
+    lastFrame = undefined
+    slowFrames = smoothFrames = 0
+}
+
+function updateVisibility() {
+    if (document.hidden || motion.matches) stopFrame()
+    else if (context && logo.value.style.opacity !== '1') scheduleFrame()
+}
+
+function queueResize() {
+    resizePending = true
 }
 
 function startAnimation() {
@@ -144,6 +192,7 @@ function startAnimation() {
         const y = 1 - 2 * (index + .5) / count
         const ring = Math.sqrt(1 - y * y)
         const angle = index * Math.PI * (3 - Math.sqrt(5))
+        projected.push({ x: 0, y: 0, depth: 0 })
         points.push({ x: Math.cos(angle) * ring, y, z: Math.sin(angle) * ring })
     }
     // Topology is computed once, never searched again inside the frame loop.
@@ -153,22 +202,24 @@ function startAnimation() {
     }
     resize()
     started = performance.now()
-    frame = requestAnimationFrame(render)
-    window.addEventListener('resize', resize, { passive: true })
+    scheduleFrame()
+    window.addEventListener('resize', queueResize, { passive: true })
     document.fonts?.ready.then(() => { if (!disposed && !motion.matches) sampleLogo() })
 }
 
 onMounted(() => {
     motion = window.matchMedia('(prefers-reduced-motion: reduce)')
-    motion.addEventListener('change', reduceMotion)
+    motion.addEventListener('change', updateVisibility)
+    document.addEventListener('visibilitychange', updateVisibility)
     startAnimation()
 })
 
 onBeforeUnmount(() => {
     disposed = true
-    cancelAnimationFrame(frame)
-    window.removeEventListener('resize', resize)
-    motion?.removeEventListener('change', reduceMotion)
+    stopFrame()
+    window.removeEventListener('resize', queueResize)
+    document.removeEventListener('visibilitychange', updateVisibility)
+    motion?.removeEventListener('change', updateVisibility)
 })
 </script>
 

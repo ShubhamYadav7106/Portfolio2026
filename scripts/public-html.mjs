@@ -1,4 +1,4 @@
-import portfolio, { heroClasses } from '../src/portfolio.js'
+import portfolio, { heroClasses, skillGroups } from '../src/portfolio.js'
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -27,8 +27,20 @@ export function renderPublicPortfolio(data) {
           <img class="${heroClasses.portrait}" src="${escapeHtml(portrait)}" alt="${escapeHtml(`Portrait of ${greeting.name}`)}" loading="eager" fetchpriority="high" decoding="async" width="384" height="384">
           <div class="${heroClasses.copy}">
             <p class="${heroClasses.intro}">${escapeHtml(greeting.intro)}</p>
-            <h1 class="${heroClasses.name}">${escapeHtml(greeting.name)}</h1>
+            <h1 class="${heroClasses.name}">${escapeHtml(greeting.name)}.</h1>
+            <h2 class="${heroClasses.role}">${escapeHtml(greeting.role)}</h2>
             <p class="${heroClasses.message}">${escapeHtml(greeting.message)}</p>
+            <p class="${heroClasses.experience}">
+              <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="7" width="18" height="14" rx="2"/>
+                <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18m-9-1v2"/>
+              </svg>
+              ${escapeHtml(greeting.experience)}
+            </p>
+            <div class="${heroClasses.actions}">
+              <a class="${heroClasses.primaryAction}" href="#work-section">Explore My Work</a>
+              <a class="${heroClasses.secondaryAction}" href="#contact-section">Get in Touch</a>
+            </div>
           </div>
         </div>
       </section>
@@ -36,7 +48,7 @@ export function renderPublicPortfolio(data) {
     <div class="portfolio-fallback-details">
     ${paragraph(`Based in ${greeting.basedLocation}`)}
     <nav aria-label="Portfolio sections"><a href="#about-section">About</a> <a href="#education-section">Education</a> <a href="#experience-section">Experience</a> <a href="#work-section">Work</a> <a href="#contact-section">Contact</a></nav>
-    <section id="about-section"><h2>About Me</h2>${about.autobiography.map(paragraph).join('')}<h3>Skills</h3>${list(about.techStack)}</section>
+    <section id="about-section"><h2>About Me</h2>${about.autobiography.map(paragraph).join('')}<h3>Tech Stack</h3>${Object.entries(skillGroups).map(([category, skills]) => `<h4>${escapeHtml(category)}</h4>${list(skills)}`).join('')}</section>
     <section id="education-section"><h2>Education</h2>${paragraph(`Background in ${education.field}.`)}</section>
     <section id="experience-section"><h2>Experience</h2>${experiences.map(experience => `<article>
       <h3>${escapeHtml(experience.position)} at ${link(experience.company.link, experience.company.name) || escapeHtml(experience.company.name)}</h3>
@@ -55,24 +67,42 @@ export function renderPublicPortfolio(data) {
 export default function publicHtmlFallback() {
   return {
     name: 'public-html-fallback',
-    apply: 'build',
     transformIndexHtml: {
       order: 'pre',
-      handler(html) {
-        const outlet = '<div id="app"></div>'
-        if (!html.includes(outlet)) throw new Error('Missing public portfolio HTML outlet')
-        return {
-          html: html.replace(outlet, () => `<div id="app">${renderPublicPortfolio(portfolio)}</div>`),
-          tags: [
-            // Apply the saved theme to the public hero before Vue starts.
-            { tag: 'script', injectTo: 'head-prepend', children: `
+      handler(html, { server }) {
+        const tags = [
+          { tag: 'script', injectTo: 'head-prepend', children: `
+            {
+              const root = document.documentElement;
               let portfolioTheme;
               try { portfolioTheme = localStorage.theme; } catch {}
               if (portfolioTheme === 'dark' || (!portfolioTheme && matchMedia('(prefers-color-scheme: dark)').matches)) {
-                document.documentElement.classList.add('dark');
+                root.classList.add('dark');
               }
-            ` },
-            { tag: 'style', injectTo: 'head', children: `
+              ${portfolio.splashScreen ? `
+              root.classList.add('portfolio-booting');
+              // Reveal the public HTML if the app module fails to load.
+              document.addEventListener('error', event => {
+                if (event.target.matches?.('script[type="module"][src]')) root.classList.remove('portfolio-booting');
+              }, true);
+              ` : ''}
+            }
+          ` },
+        ]
+        if (portfolio.splashScreen) {
+          tags.push({ tag: 'style', injectTo: 'head-prepend', children: `
+            @media (prefers-reduced-motion: no-preference) {
+              .portfolio-booting::before { content: ''; position: fixed; inset: 0; z-index: 50; background: #fff; }
+              .dark.portfolio-booting::before { background: #0f172a; }
+              .portfolio-booting #portfolio-fallback { visibility: hidden; }
+            }
+          ` })
+        }
+        if (server) return { html, tags }
+
+        const outlet = '<div id="app"></div>'
+        if (!html.includes(outlet)) throw new Error('Missing public portfolio HTML outlet')
+        tags.push({ tag: 'style', injectTo: 'head', children: `
               #portfolio-fallback { overflow-wrap: anywhere; user-select: text; }
               .portfolio-fallback-details { max-width: 72rem; margin: auto; padding: 2rem; }
               .portfolio-fallback-details :is(section, article, footer) { margin-block: 2rem; }
@@ -83,8 +113,10 @@ export default function publicHtmlFallback() {
               .portfolio-fallback-details a { color: #1d4ed8; text-decoration: underline; }
               .dark .portfolio-fallback-details a { color: #93c5fd; }
               .portfolio-fallback-details nav { display: flex; flex-wrap: wrap; gap: 1rem; }
-            ` },
-          ],
+        ` })
+        return {
+          html: html.replace(outlet, () => `<div id="app">${renderPublicPortfolio(portfolio)}</div>`),
+          tags,
         }
       },
     },

@@ -9,13 +9,11 @@
             <WorkUnit
                 v-for="(project, index) in projInitial"
                 :key="index" :project="project"
-                @open-assistant="$emit('open-assistant', $event)"
             />
             <WorkUnit
                 v-if="showMore"
                 v-for="(project, index) in remainingProjects"
                 :key="index" :project="project"
-                @open-assistant="$emit('open-assistant', $event)"
             />
 
             <button v-show="showPreview" type="button" :aria-expanded="showMore" @click="toggleShowMore" class="w-52 py-2 px-6 mx-auto mt-10 bg-transparent border border-button-color dark:border-violet-400 text-button-color dark:text-violet-400 shadow-sm shadow-button-color transition ease-in-out hover:bg-button-color hover:text-white dark:hover:text-white focus:bg-button-color focus:text-white dark:focus:text-white active:bg-button-color active:text-white dark:active:text-white duration-300">
@@ -37,8 +35,6 @@ const props = defineProps({
     content: Object,
     transitions: Object
 })
-defineEmits(['open-assistant'])
-
 const showPreview = props.content.length > 3
 const showMore = ref(false)
 const projInitial = showPreview ? props.content.slice(0, 3) : props.content

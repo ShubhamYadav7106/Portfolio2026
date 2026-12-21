@@ -23,6 +23,8 @@ let commandId = 0
 const pending = new Map()
 const exceptions = []
 const requests = []
+const chatPattern = { urlPattern: 'https://*.workers.dev/api/chat*', requestStage: 'Request' }
+let pausedEntry
 let checks = 0
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -120,14 +122,17 @@ try {
       if (message.error) request.reject(new Error(message.error.message))
       else request.resolve(message.result)
     }
-    if (message.method === 'Fetch.requestPaused') void interceptChat(message.params).catch(error => exceptions.push({ text: error.message }))
+    if (message.method === 'Fetch.requestPaused') {
+      if (message.params.resourceType === 'Script') pausedEntry = message.params.requestId
+      else void interceptChat(message.params).catch(error => exceptions.push({ text: error.message }))
+    }
     if (message.method === 'Runtime.exceptionThrown') exceptions.push(message.params.exceptionDetails)
     if (message.method === 'Network.requestWillBeSent') requests.push(message.params.request.url)
   })
   await cdp('Page.enable')
   await cdp('Runtime.enable')
   await cdp('Network.enable')
-  await cdp('Fetch.enable', { patterns: [{ urlPattern: 'https://*.workers.dev/api/chat*', requestStage: 'Request' }] })
+  await cdp('Fetch.enable', { patterns: [chatPattern] })
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] })
 
@@ -162,15 +167,161 @@ try {
   assert.equal(await evaluate('document.querySelector("#portfolio-fallback #landing-page h1").innerText'), portfolio.greeting.name)
   assert.equal(await evaluate('document.querySelector("#portfolio-fallback #landing-page h1").getBoundingClientRect().height > 0'), true)
   assert.equal(await evaluate('document.getElementById("app").hasAttribute("data-v-app")'), false)
-  passed('The public hero is visible even when the Vue modules are blocked')
+  assert.equal(await evaluate('getComputedStyle(document.getElementById("portfolio-fallback")).visibility'), 'visible')
+  passed('The public hero is visible when the Vue modules fail to load')
   await cdp('Network.setBlockedURLs', { urls: [] })
+  const entryPattern = { urlPattern: `http://127.0.0.1:${port}/assets/index-*.js`, requestStage: 'Request' }
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  await cdp('Fetch.enable', { patterns: [chatPattern, entryPattern] })
+  await cdp('Page.navigate', { url: `http://127.0.0.1:${port}?motion=reduce` })
+  await until(() => pausedEntry, 'paused Vue entry request with reduced motion')
+  await until(() => evaluate('Boolean(document.getElementById("portfolio-fallback"))'), 'public HTML with reduced motion')
+  assert.equal(await evaluate('getComputedStyle(document.documentElement, "::before").content'), 'none')
+  assert.equal(await evaluate('getComputedStyle(document.getElementById("portfolio-fallback")).visibility'), 'visible')
+  await cdp('Fetch.continueRequest', { requestId: pausedEntry })
+  await until(() => evaluate('document.getElementById("app").hasAttribute("data-v-app")'), 'app mount with reduced motion')
+  assert.equal(await evaluate('document.querySelector(".neural-splash")'), null)
+  assert.equal(await evaluate('Boolean(document.querySelector("#landing-page").closest("[inert]"))'), false)
+  passed('Reduced-motion users get the pre-rendered homepage immediately and skip the particle animation')
+
+  pausedEntry = undefined
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] })
+  await cdp('Fetch.enable', { patterns: [chatPattern, entryPattern] })
   await cdp('Page.navigate', { url: `http://127.0.0.1:${port}` })
+  await until(() => pausedEntry, 'paused Vue entry request')
+  await until(() => evaluate('performance.getEntriesByName("first-paint").length > 0'), 'first paint before Vue')
+  assert.equal(await evaluate('document.getElementById("app").hasAttribute("data-v-app")'), false)
+  assert.equal(await evaluate('getComputedStyle(document.documentElement, "::before").backgroundColor'), 'rgb(255, 255, 255)')
+  assert.equal(await evaluate('getComputedStyle(document.getElementById("portfolio-fallback")).visibility'), 'hidden')
+  await until(() => evaluate('document.querySelector("#portfolio-fallback img")?.naturalWidth > 0'), 'preloaded portrait before Vue')
+  await screenshot('portfolio-before-vue.png')
+  passed('The first paint shows the splash background while the public portrait preloads')
+
+  await cdp('Fetch.continueRequest', { requestId: pausedEntry })
+  await cdp('Fetch.enable', { patterns: [chatPattern] })
   await until(() => evaluate('document.getElementById("app").hasAttribute("data-v-app")'), 'app mount')
   assert.equal(await evaluate('document.getElementById("portfolio-fallback")'), null)
+  assert.equal(await evaluate('document.documentElement.classList.contains("portfolio-booting")'), false)
+  assert.equal(await evaluate('document.elementFromPoint(0, 0)?.classList.contains("neural-splash")'), true)
+  assert.equal(await evaluate('Boolean(document.querySelector("#landing-page").closest("[inert]"))'), true)
   assert.equal(await evaluate('getComputedStyle(document.querySelector("#landing-page h1")).opacity'), '1')
   assert.equal(await evaluate('Boolean(document.querySelector(".chat-launcher"))'), false)
+  const fade = await evaluate(`new Promise(resolve => {
+    const splash = document.querySelector('.neural-splash')
+    splash.addEventListener('transitionrun', event => resolve({
+      property: event.propertyName,
+      duration: getComputedStyle(splash).transitionDuration,
+    }), { once: true })
+  })`)
+  assert.deepEqual(fade, { property: 'opacity', duration: '0.2s' })
+  await until(() => evaluate('!document.querySelector(".neural-splash")'), 'splash fade-out')
   await until(() => evaluate('Boolean(document.querySelector(".chat-launcher"))'), 'launcher after splash')
-  passed('Launcher waits for the existing splash screen')
+  assert.equal(await evaluate('Boolean(document.querySelector("#landing-page").closest("[inert]"))'), false)
+  passed('Vue keeps the homepage inert behind the particle splash and preserves the 200 ms fade-out')
+
+  const launcherPlayState = () => evaluate('getComputedStyle(document.querySelector(".robot-arm--wave")).animationPlayState')
+  await until(async () => await launcherPlayState() === 'running', 'visible robot starts waving')
+  const wave = await evaluate(`(() => {
+    const arm = document.querySelector('.robot-arm--wave').getAnimations()[0].effect
+    const hand = document.querySelector('.robot-arm--wave .robot-hand').getAnimations()[0].effect
+    const armFrames = arm.getKeyframes()
+    const wristTurns = hand.getKeyframes().map(frame => Math.sign(parseFloat(frame.transform.slice(7)))).filter(Boolean)
+    return { duration: arm.getTiming().duration, repeat: arm.getTiming().iterations === Infinity,
+      idle: armFrames.filter(frame => frame.computedOffset >= 0.5).every(frame => frame.transform === armFrames[0].transform),
+      wristTurns }
+  })()`)
+  assert.deepEqual(wave, { duration: 6000, repeat: true, idle: true, wristTurns: [-1, 1, -1, 1] })
+  const greeting = await evaluate(`(() => {
+    const text = document.querySelector('.launcher-greeting')
+    const style = getComputedStyle(text)
+    const rect = text.getBoundingClientRect()
+    const button = document.querySelector('.chat-launcher').getBoundingClientRect()
+    return { text: text.innerText, duration: style.animationDuration, background: style.backgroundColor,
+      border: style.borderTopWidth, shadow: style.boxShadow, pointerEvents: style.pointerEvents,
+      x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, aboveRobot: rect.bottom <= button.top }
+  })()`)
+  assert.equal(greeting.text, 'Hi! 👋 How are you?\nWelcome to my portfolio.\nHave any questions? Ask me!')
+  assert.equal(greeting.duration, '6s')
+  assert.equal(greeting.background, 'rgba(0, 0, 0, 0)')
+  assert.equal(greeting.border, '0px')
+  assert.equal(greeting.shadow, 'none')
+  assert.equal(greeting.pointerEvents, 'none')
+  assert.equal(greeting.aboveRobot, true)
+  assert.equal(await evaluate('document.querySelectorAll(\'[aria-haspopup="dialog"]\').length'), 1)
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, x: greeting.x, y: greeting.y })
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, x: greeting.x, y: greeting.y })
+  assert.equal(await evaluate('document.querySelector(".chat-panel")'), null)
+  await screenshot('robot-greeting-light.png')
+  for (const [width, height, size] of [[1440, 1000, 96], [1024, 768, 96], [768, 1024, 80], [640, 800, 80], [390, 844, 70], [320, 568, 70]]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 640 })
+    const bounds = await evaluate(`(() => {
+      const button = document.querySelector('.chat-launcher').getBoundingClientRect()
+      const greeting = document.querySelector('.launcher-greeting').getBoundingClientRect()
+      const content = document.querySelector('#landing-page').parentElement.getBoundingClientRect()
+      const location = document.querySelector('.portfolio-main > div > div:last-child > p').getBoundingClientRect()
+      const wavingHand = document.querySelector('.robot-arm--wave .robot-hand')
+      const wave = [...wavingHand.getAnimations(), ...wavingHand.parentElement.getAnimations()]
+      const playheads = wave.map(animation => animation.currentTime)
+      const handOverhang = Math.max(...[0, 1200, 1500, 1800, 2100, 3000].map(time => {
+        wave.forEach(animation => { animation.currentTime = time })
+        const hand = wavingHand.getBoundingClientRect()
+        return Math.max(0, button.left - hand.left, hand.right - button.right, button.top - hand.top, hand.bottom - button.bottom)
+      }))
+      wave.forEach((animation, index) => { animation.currentTime = playheads[index] })
+      function pseudoEdge(selector, pseudo, bottom = false) {
+        const element = document.querySelector(selector)
+        const style = getComputedStyle(element, pseudo)
+        return element.getBoundingClientRect().top + parseFloat(getComputedStyle(element).borderTopWidth)
+          + parseFloat(style.top) + (bottom ? parseFloat(style.height) : 0)
+      }
+      return {
+        size: button.height,
+        visibleHeight: pseudoEdge('.robot-body', '::after', true) - pseudoEdge('.robot-head', '::after'),
+        clearOfContent: Math.min(button.left, greeting.left) >= content.right,
+        clearOfSidebar: location.width === 0 || button.right <= location.left,
+        inViewport: button.bottom <= innerHeight && greeting.top >= 0 && document.documentElement.scrollWidth <= innerWidth,
+        handOverhang,
+      }
+    })()`)
+    const { visibleHeight, ...layout } = bounds
+    assert.ok(Math.abs(visibleHeight - size) <= 2, JSON.stringify({ width, bounds }))
+    assert.deepEqual(layout, { size, clearOfContent: true, clearOfSidebar: true, inViewport: true, handOverhang: 0 }, `Mascot layout at ${width}px`)
+  }
+  passed('Visible mascot sizes match desktop, tablet, and phone targets and clear the page content and location label')
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: true })
+  await evaluate('document.documentElement.classList.add("dark")')
+  assert.equal(await evaluate(`(() => {
+    const greeting = document.querySelector('.launcher-greeting')
+    const rect = greeting.getBoundingClientRect()
+    return rect.left >= 0 && rect.right <= innerWidth && getComputedStyle(greeting).color === 'rgb(238, 239, 234)'
+  })()`), true)
+  await screenshot('robot-greeting-dark-mobile.png')
+  await evaluate('document.documentElement.classList.remove("dark")')
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
+  passed('The unstyled greeting sits above the robot and leaves the robot as the only dashboard launcher')
+
+  await evaluate('document.querySelector(".launcher-spot").style.transform = "translateX(200vw)"')
+  await until(async () => await launcherPlayState() === 'paused', 'offscreen robot pauses')
+  await evaluate('document.querySelector(".launcher-spot").style.transform = ""')
+  await until(async () => await launcherPlayState() === 'running', 'robot returns to view')
+  await evaluate('Object.defineProperty(document, "hidden", { configurable: true, value: true }); document.dispatchEvent(new Event("visibilitychange"))')
+  await until(async () => await launcherPlayState() === 'paused', 'hidden tab pauses robot')
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".launcher-greeting")).animationPlayState'), 'paused')
+  await evaluate('delete document.hidden; document.dispatchEvent(new Event("visibilitychange"))')
+  await until(async () => await launcherPlayState() === 'running', 'visible tab resumes robot')
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".robot-arm--wave")).animationName'), 'none')
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".launcher-greeting")).opacity'), '1')
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] })
+  await click('.chat-launcher')
+  assert.equal(await launcherPlayState(), 'paused')
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".launcher-greeting")).animationPlayState'), 'paused')
+  await key('Escape')
+  await until(() => evaluate('!document.querySelector(".chat-panel")'), 'dashboard closes')
+  await until(async () => await launcherPlayState() === 'running', 'closed dashboard resumes robot')
+  await evaluate('document.querySelector(".launcher-greeting").getAnimations()[0].finish()')
+  await until(() => evaluate('!document.querySelector(".launcher-greeting")'), 'greeting removed after its animation')
+  passed('The launcher pauses offscreen, in hidden tabs, and during chat, and reduced motion keeps the greeting static')
 
   await evaluate('Promise.all([...document.querySelectorAll("#app img")].map(image => { image.loading = "eager"; return image.decode().catch(() => null) }))')
   assert.deepEqual(await evaluate('[...document.querySelectorAll("#app img")].filter(image => !image.complete || !image.naturalWidth).map(image => image.getAttribute("src"))'), [])

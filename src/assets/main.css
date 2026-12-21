@@ -2,6 +2,29 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+    --mascot-size: 70px;
+    --mascot-right: calc(12px + env(safe-area-inset-right, 0px));
+}
+
+@media (min-width: 640px) {
+    :root {
+        --mascot-size: 80px;
+        --mascot-right: max(24px, env(safe-area-inset-right, 0px));
+    }
+}
+
+@media (min-width: 768px) {
+    :root { --mascot-right: max(72px, env(safe-area-inset-right, 0px)); }
+}
+
+@media (min-width: 1024px) {
+    :root {
+        --mascot-size: 96px;
+        --mascot-right: max(88px, env(safe-area-inset-right, 0px));
+    }
+}
+
 #app {
     --portfolio-focus: #4305ba;
     font-family: 'Source Code Pro', monospace; /* update if importing a different font than the one above */

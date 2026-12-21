@@ -5,13 +5,8 @@
             <h3 class="text-xl font-extrabold pb-2">{{ project.projectName }}</h3>
             <p class="text-slate-500 dark:text-slate-300">{{ project.description }}</p>
             <p class="text-slate-600 dark:text-slate-400">{{ project.techStack }}</p>
-            <div class="flex space-x-6 items-center text-slate-600 dark:text-slate-400" :class="!project.alignLeft ? 'lg:justify-end' : ''">
-                <template v-for="link in project.links" :key="`${link.type}-${link.label}-${link.url || ''}`">
-                <button v-if="link.type === 'assistant'" type="button" class="flex items-center space-x-2 hover:text-link-color focus:text-link-color dark:hover:text-violet-400 dark:focus:text-violet-400" aria-haspopup="dialog" @click="$emit('open-assistant', $event.currentTarget)">
-                    <ChatBubbleLeftRightIcon class="h-7 w-7"/>
-                    <span>{{ link.label }}</span>
-                </button>
-                <a v-else :href="link.url" :aria-label="link.label ? undefined : `${link.type === 'git' ? 'Source code for' : 'Visit'} ${project.projectName}`" class="flex items-center space-x-2 hover:text-link-color focus:text-link-color dark:hover:text-violet-400 dark:focus:text-violet-400" target="_blank">
+            <div v-if="project.links?.length" class="flex space-x-6 items-center text-slate-600 dark:text-slate-400" :class="!project.alignLeft ? 'lg:justify-end' : ''">
+                <a v-for="link in project.links" :key="`${link.type}-${link.label}-${link.url || ''}`" :href="link.url" :aria-label="link.label ? undefined : `${link.type === 'git' ? 'Source code for' : 'Visit'} ${project.projectName}`" class="flex items-center space-x-2 hover:text-link-color focus:text-link-color dark:hover:text-violet-400 dark:focus:text-violet-400" target="_blank">
                     <span v-if="link.type == 'git'" class="flex items-center space-x-2">
                         <font-awesome-icon icon="fa-brands fa-github" class="h-7 w-7"></font-awesome-icon>
                         <span>{{ link.label }}</span>
@@ -25,7 +20,6 @@
                         <span>{{ link.label }}</span>
                     </span>
                 </a>
-                </template>
             </div>
         </div>
         <div v-if="images.length" class="order-first pb-4 lg:pb-0" :class="{ 'lg:order-none': project.alignLeft }">
@@ -50,14 +44,12 @@
 </template>
 <script setup>
 import { computed, ref } from 'vue'
-import { LinkIcon, ArrowTopRightOnSquareIcon, ChatBubbleLeftRightIcon } from '@heroicons/vue/24/solid';
+import { LinkIcon, ArrowTopRightOnSquareIcon } from '@heroicons/vue/24/solid';
 import { fullPhotoSizes, portfolioImage } from '../portfolio-images'
 
 const props = defineProps({
     project: Object
 })
-defineEmits(['open-assistant'])
-
 const images = computed(() => (props.project.imageLinks ?? [props.project.imageLink])
     .filter(Boolean)
     .map(path => portfolioImage(path, fullPhotoSizes)))

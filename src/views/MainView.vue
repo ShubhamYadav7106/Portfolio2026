@@ -5,7 +5,7 @@
 	<div class="min-h-screen overscroll-contain bg-white dark:bg-slate-900 dark:text-slate-300 text-base md:text-xl" :inert="showingSplash && playSplash" :style="{ '--portfolio-accent': portfolio.colors.buttonColor }">
 		<Navbar show-transition :main-visible="!showingSplash" :dark-mode-active="darkModeActive" @toggle-dark="toggleDark" />
 
-		<main class="min-h-full mx-10">
+		<main class="portfolio-main min-h-full mx-10">
 			<div class="flex flex-col md:grid md:grid-cols-6 min-h-full">
 				<div class="col-span-4 flex-1 flex-col order-1 md:order-none md:col-start-2 md:row-start-1">
 					<div class="container mx-auto max-w-full 2xl:max-w-6xl">
@@ -15,7 +15,7 @@
 
 						<ExperienceView :content="portfolio.experiences" :transitions="portfolio.transitions" />
 
-						<WorkView :content="portfolio.works" :transitions="portfolio.transitions" @open-assistant="openAssistant" />
+						<WorkView :content="portfolio.works" :transitions="portfolio.transitions" />
 
 						<ContactView :content="portfolio.contact" :transitions="portfolio.transitions" />
 
@@ -63,7 +63,7 @@
 			</div>
 		</main>
 	</div>
-	<AskShubhamWidget v-if="!showingSplash" ref="assistant" />
+	<AskShubhamWidget v-if="!showingSplash" />
 </template>
 
 <script setup>
@@ -89,16 +89,7 @@ const showingSplash = ref(portfolio.splashScreen)
 const splashMotion = window.matchMedia('(prefers-reduced-motion: no-preference)')
 const playSplash = ref(splashMotion.matches)
 const darkModeActive = ref(false)
-const assistant = ref(null)
 let splashTimer
-
-const openAssistant = async opener => {
-	showingSplash.value = false
-	// Reuse the lazy-loaded widget even if its chunk is still arriving.
-	await import('../components/assistant/AskShubhamWidget.vue')
-	await nextTick()
-	assistant.value?.open(opener)
-}
 
 const updateSplashMotion = event => { playSplash.value = event.matches }
 

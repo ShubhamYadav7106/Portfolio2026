@@ -161,6 +161,14 @@ function resetSignature() {
     signatureAnimations = []
     signatureSurface.value?.style.removeProperty('mask-image')
     signatureSurface.value?.style.removeProperty('-webkit-mask-image')
+    signatureMask.value?.replaceChildren()
+}
+
+function updateSignatureVisibility() {
+    for (const animation of signatureAnimations) {
+        if (document.hidden && animation.playState === 'running') animation.pause()
+        else if (!document.hidden && animation.playState === 'paused') animation.play()
+    }
 }
 
 function redrawSignature(event = {}) {
@@ -176,7 +184,6 @@ function redrawSignature(event = {}) {
     const bounds = surface.getBoundingClientRect()
     mask.setAttribute('width', bounds.width)
     mask.setAttribute('height', bounds.height)
-    mask.replaceChildren()
     let delay = 70
     for (const element of surface.children) {
         const style = getComputedStyle(element)
@@ -212,6 +219,7 @@ function redrawSignature(event = {}) {
     // There is no unmasked duplicate or colour/opacity animation underneath.
     surface.style.maskImage = `url("#${signatureMaskId}")`
     surface.style.webkitMaskImage = `url("#${signatureMaskId}")`
+    updateSignatureVisibility()
     void Promise.allSettled(signatureAnimations.map(animation => animation.finished)).then(() => {
         if (signatureRun === run) resetSignature()
     })
@@ -226,12 +234,14 @@ watch(() => props.mainVisible && props.showTransition, async visible => {
 }, { immediate: true, flush: 'post' })
 
 onMounted(() => {
-    window.addEventListener('scroll', onScroll)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    document.addEventListener('visibilitychange', updateSignatureVisibility)
 })
 
 onBeforeUnmount(() => {
     resetSignature()
     window.removeEventListener('scroll', onScroll)
+    document.removeEventListener('visibilitychange', updateSignatureVisibility)
 })
 
 let onScroll = () => {

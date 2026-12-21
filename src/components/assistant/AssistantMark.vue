@@ -1,12 +1,13 @@
+<script setup>
+defineProps({ full: Boolean })
+</script>
+
 <template>
-  <span class="assistant-mark" aria-hidden="true">
-    <svg viewBox="0 0 32 32" fill="none">
-      <text x="16" y="21" text-anchor="middle" fill="currentColor" font-family="ui-monospace, monospace" font-size="16" font-weight="500">SY</text>
-    </svg>
-  </span>
+  <svg class="assistant-mark" :viewBox="full ? '16 1 68 87' : '20 2 60 47'" aria-hidden="true" focusable="false">
+    <use :href="full ? '#assistant-robot-figure' : '#assistant-robot-face'" />
+  </svg>
 </template>
 
 <style scoped>
-.assistant-mark { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-svg { width: 100%; height: 100%; }
+.assistant-mark { display: block; flex-shrink: 0; }
 </style>
