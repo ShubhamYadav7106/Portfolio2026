@@ -6,7 +6,7 @@ export function withRequestLogContext(callback, { metadataOnly = false } = {}) {
   return requests.run({ requestId: randomUUID(), metadataOnly }, callback)
 }
 export function requestLogContext(req, res, next) {
-  requests.run({ requestId: randomUUID() }, next)
+  withRequestLogContext(next, { metadataOnly: true })
 }
 export function redactLog(value) {
   if (Array.isArray(value)) return value.map(redactLog)
@@ -28,7 +28,7 @@ export function requestLog(event, details = {}) {
   const context = requests.getStore()
   if (!context) return
   if (context.metadataOnly) {
-    // Worker diagnostics contain operational metadata only: no prompts, fact
+    // Request diagnostics contain operational metadata only: no prompts, fact
     // IDs/values, generated text, provider messages, headers or credentials.
     if (!['provider_attempt', 'provider_error', 'quota_deferred', 'metrics', 'error'].includes(event)) return
     const safe = {}

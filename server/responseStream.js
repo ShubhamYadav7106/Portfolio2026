@@ -1,5 +1,6 @@
 import { countWords, hasInternalMetadata, responseStyle } from '../src/services/assistant/responseStyle.js'
 import { PublicError } from './errors.js'
+import { IDENTITY_REPLY, protectIdentityReply } from './identity.js'
 
 const qualityError = () => new PublicError(502, 'INVALID_AI_RESPONSE', 'The response could not be completed cleanly. Please retry.')
 
@@ -79,4 +80,31 @@ export class ConversationStream {
 export function completionBudget(mode, question, maximum) {
   const requested = responseStyle(question).detailed ? maximum : mode === 'recruiter' ? 1536 : 1024
   return Math.min(maximum, requested)
+}
+
+// Inspect the entire answer before publishing any text. Provider chunks can
+// split identifiers or qualify a disclosure several sentences later.
+export async function readGeneralReply(stream, signal, config) {
+  let text = ''
+  let complete = false
+  for await (const chunk of stream) {
+    signal.throwIfAborted()
+    const choice = chunk.choices?.[0]
+    if (choice?.finish_reason === 'stop') complete = true
+    if (typeof choice?.delta?.content === 'string') text += choice.delta.content
+    if (text.length > 24000) throw new PublicError(502, 'RESPONSE_LIMIT', 'The AI response exceeded the local limit. Please ask a shorter question.')
+  }
+  signal.throwIfAborted()
+  if (!complete) throw new PublicError(502, 'INCOMPLETE_RESPONSE', 'The AI response ended early. Please retry.')
+  if (!text.trim()) throw new PublicError(502, 'EMPTY_RESPONSE', 'The AI service returned an empty response. Please retry.')
+  return protectIdentityReply(text, config)
+}
+
+export async function sendChatReply(send, mode, text, { started = false, verified = false, generalQuestion = false } = {}) {
+  const identity = text === IDENTITY_REPLY
+  if (!started) await send({ type: 'start', mode })
+  for (const part of text.match(/[\s\S]{1,1024}/gu) ?? []) await send({ type: 'delta', text: part })
+  if (mode === 'recruiter' && !identity) await send({ type: 'sources', sources: [] })
+  const verification = mode === 'general' ? 'not_applicable' : verified && !identity ? 'verified' : 'not_available'
+  await send({ type: 'done', mode, verification, ...(mode === 'recruiter' && !identity ? { generalQuestion } : {}) })
 }

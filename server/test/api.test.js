@@ -68,7 +68,7 @@ test('general requests never load or inject the personal knowledge base', async 
       assert.equal(signal.aborted, false)
       assert.equal(options.stream, true)
       assert.equal(options.include_reasoning, false)
-      assert.doesNotMatch(JSON.stringify(options.messages), /Indux|Shubham Yadav|APPROVED_FACTS|7895797724|Gadarpur/)
+      assert.doesNotMatch(JSON.stringify(options.messages), /Indux|APPROVED_FACTS|7895797724|Gadarpur/)
       assert.equal(options.messages.at(-1).content, 'Explain promises')
       return output('A Promise represents a future result.')
     }),

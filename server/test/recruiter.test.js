@@ -356,9 +356,7 @@ test('conversational RAG validates short references, identity, caching and unsup
     records.push(request)
     const facts = JSON.parse(request.messages[0].content.split('APPROVED_FACTS:\n')[1])
     const name = facts.find(fact => fact.kind === 'name')
-    const text = /who are you/.test(request.messages.at(-1).content)
-      ? { factIds: [], answer: 'I’m Ask Shubham AI, Shubham’s personal portfolio AI assistant.' }
-      : { factIds: [invalid ? 'f999' : name.id], answer: 'His surname is Yadav.' }
+    const text = { factIds: [invalid ? 'f999' : name.id], answer: 'His surname is Yadav.' }
     return (async function* () {
       const json = JSON.stringify(text)
       yield { choices: [{ delta: { content: json.slice(0, 19) } }] }
@@ -369,7 +367,8 @@ test('conversational RAG validates short references, identity, caching and unsup
   assert.match((await service.respond(input('his surname'))).text, /Yadav/)
   assert.deepEqual((await service.respond(input('his surname'))).knowledgeIds, ['profile-name'])
   assert.equal(records.length, 1)
-  assert.match((await service.respond(input('who are you?'))).text, /personal portfolio AI assistant/)
+  assert.equal((await service.respond(input('who are you?'))).text, 'I am S.Y. AI, a portfolio assistant developed by Shubham Yadav.')
+  assert.equal(records.length, 1)
   const sent = JSON.parse(records[0].messages[0].content.split('APPROVED_FACTS:\n')[1])
   const eligibleValues = new Set(dataset.facts.filter(fact => isEligibleFact(fact)).map(fact => fact.value))
   assert.ok(sent.every(fact => /^f\d+$/.test(fact.id) && eligibleValues.has(fact.value)))
@@ -1069,10 +1068,8 @@ test('logged failures: intern wording preserves company context and an omitted e
 })
 
 test('logged failures: requested assessments use the configured completion allowance and request natural prose without post-processing', async () => {
-  const identity = 'I’m Ask Shubham AI, Shubham’s personal portfolio AI assistant.'
   const client = reliabilityProvider(body => {
     const facts = JSON.parse(body.messages[0].content.split('APPROVED_FACTS:\n')[1])
-    if (body.messages.at(-1).content === 'Who are you?') return reliabilityStream({ factIds: [], answer: identity })
     assert.equal(body.max_completion_tokens, reliabilityConfig.maxCompletionTokens)
     const degree = facts.find(f => f.kind === 'degree')
     return reliabilityStream({ factIds: [degree.id], answer: `His B.Tech programme provides a technical foundation, whereas executive roles typically involve broader business leadership.` })
@@ -1080,7 +1077,7 @@ test('logged failures: requested assessments use the configured completion allow
   const service = createRecruiterService({ config: reliabilityConfig, groq: client, fallback: client })
   const result = await service.respond(input('How do his current qualifications compare with executive role expectations?'))
   assert.ok(result.text.startsWith('His B.Tech'))
-  assert.equal((await service.respond(input('Who are you?'))).text, identity)
+  assert.equal((await service.respond(input('Who are you?'))).text, 'I am S.Y. AI, a portfolio assistant developed by Shubham Yadav.')
 })
 
 

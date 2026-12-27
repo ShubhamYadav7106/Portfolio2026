@@ -8,9 +8,11 @@ import { responseStyle } from '../src/services/assistant/responseStyle.js'
 import { PublicError, safeError, recruiterProviderDiagnostic } from './errors.js'
 import { rateHeaders, tokenUsage, recruiterCooldown, createRecruiterTokenBudget } from './groqMetrics.js'
 import { needsFreshClock, providerRequest } from './providerRequest.js'
+import { IDENTITY_REPLY, isIdentityRequest, protectIdentityReply } from './identity.js'
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const normalize = value => value.trim().toLowerCase().replace(/\s+/g, ' ')
+const identityAnswer = () => ({ text: IDENTITY_REPLY, knowledgeIds: [], provider: 'knowledge', generalQuestion: false })
 
 // max_completion_tokens includes hidden reasoning as well as visible output.
 // Scale both from request/context size and the existing response-style contract.
@@ -64,7 +66,7 @@ function localSocialReply(message) {
   if (!text || !words.every(word => allowed.has(word))) return null
   if (words.some(word => ['bye', 'by', 'byee', 'bbye', 'alvida'].includes(word))) return 'Bye! Take care.'
   if (words.some(word => ['thanks', 'thankyou', 'thx', 'shukriya', 'dhanyavaad'].includes(word))) return 'You’re welcome!'
-  if (words.some(word => ['hi', 'hii', 'hello', 'hey', 'heyy', 'namaste', 'namaskar'].includes(word))) return 'Hi! I’m Ask Shubham AI, Shubham’s personal portfolio AI assistant.'
+  if (words.some(word => ['hi', 'hii', 'hello', 'hey', 'heyy', 'namaste', 'namaskar'].includes(word))) return 'Hi! I’m S.Y. AI, Shubham’s portfolio assistant.'
   if (/\b(?:ok|okay|k|okayy|alright|cool|nice|great|got it)\b/.test(text)) return 'Got it. I’m here if you have another question.'
   return null
 }
@@ -116,7 +118,7 @@ export function createRecruiterService({ config, groq, fallback, knowledgeLoader
     error.limitType = type
     return error
   }
-  async function select(input, facts, signal, forcedProvider, messages, excluded = [], onDelta) {
+  async function select(input, facts, signal, forcedProvider, messages, excluded = []) {
     const release = acquire()
     let usage = null
     let limits = {}
@@ -130,7 +132,6 @@ export function createRecruiterService({ config, groq, fallback, knowledgeLoader
     const budget = completionBudget(input, facts, messages, config.maxCompletionTokens)
     const metric = { origin: 'groq', stage: 'answer', factCount: facts.length, maxCompletionTokens: budget }
     let buffer = ''
-    let visibleCharacters = 0
     let failureStage = 'prepare'
     try {
       signal.throwIfAborted()
@@ -197,7 +198,6 @@ export function createRecruiterService({ config, groq, fallback, knowledgeLoader
         }
         responseCharacters = buffer.length
         if (buffer.length > 12000) throw new PublicError(502, 'INVALID_AI_RESPONSE', 'The AI response could not be validated. Please retry.')
-        if (typeof choice?.delta?.content === 'string' && choice.delta.content && onDelta && await onDelta(choice.delta.content)) visibleCharacters += choice.delta.content.length
         // A terminal stop finishes generation; optional transport tails must not
         // turn a complete answer into an unrelated stream failure.
         if (complete) break
@@ -205,6 +205,7 @@ export function createRecruiterService({ config, groq, fallback, knowledgeLoader
       if (!complete) throw new PublicError(502, finishReason === 'length' ? 'RESPONSE_TOKEN_LIMIT' : finishReason === 'content_filter' ? 'RESPONSE_BLOCKED' : 'INCOMPLETE_RESPONSE', 'The AI response ended early. Please retry.')
       failureStage = 'validation'
       const text = buffer.trim()
+      if (protectIdentityReply(text, config) === IDENTITY_REPLY) return identityAnswer()
       const internalMetadata = !generalQuestion && ['approvalReference', 'approvedValue', 'approvedAt', 'reviewAfter', 'legacyEntryId'].some(field => text.includes(field))
       if (!text || internalMetadata) throw new PublicError(502, 'INVALID_AI_RESPONSE', 'The AI response could not be completed. Please retry.')
       // These IDs identify approved source context, not model-certified claims.
@@ -212,7 +213,7 @@ export function createRecruiterService({ config, groq, fallback, knowledgeLoader
       emit({ ...metric, status: 200, elapsedMs: now() - started, limits, usage, finishReason, responseCharacters })
       return { text, knowledgeIds: ids, generalQuestion, provider: 'groq', account: selectedProvider }
     } catch (error) {
-      requestLog('provider_error', { provider: 'groq', account: selectedProvider, stage: failureStage, reason: error?.message, code: error?.code, status: error?.status, ...recruiterProviderDiagnostic(error) })
+      requestLog('provider_error', { provider: 'groq', account: selectedProvider, stage: failureStage, status: error?.status, ...recruiterProviderDiagnostic(error) })
       if (error?.status === 429 && !(error instanceof PublicError) && account) {
         const hold = recruiterCooldown(error, now())
         const next = { until: now() + hold.seconds * 1000, type: hold.type }
@@ -244,7 +245,7 @@ export function createRecruiterService({ config, groq, fallback, knowledgeLoader
       const emptyStream = failureStage === 'stream' && responseCharacters === 0 && finishReason === 'missing'
         && (error?.status === 502 || error instanceof APIConnectionError && !(error instanceof APIConnectionTimeoutError))
       problem.canRetryEmptyStream = !signal.aborted && emptyStream
-      problem.canUseFallback = !signal.aborted && visibleCharacters === 0 && (responseCharacters === 0 || failureStage === 'validation') && alternativeAvailable(selectedProvider) && (rejectedRequest || invalidCompletedAnswer || emptyStream)
+      problem.canUseFallback = !signal.aborted && (responseCharacters === 0 || failureStage === 'validation') && alternativeAvailable(selectedProvider) && (rejectedRequest || invalidCompletedAnswer || emptyStream)
       emit({ ...metric, status: problem.status, code: problem.code, failureStage, elapsedMs: now() - started, limits, usage, finishReason, responseCharacters,
         ...diagnostic,
         ...(['TypeError', 'ReferenceError', 'SyntaxError', 'APIConnectionError', 'AuthenticationError', 'PermissionDeniedError', 'BadRequestError', 'NotFoundError', 'InternalServerError'].includes(error?.name) ? { errorKind: error.name } : {}),
@@ -252,37 +253,31 @@ export function createRecruiterService({ config, groq, fallback, knowledgeLoader
       problem.account ??= selectedProvider
       throw problem
     } finally {
-      if (buffer) requestLog('raw_response', { provider: 'groq', account: selectedProvider, stage: 'answer', response: buffer })
       account?.budget.finish(ticket, usage); release()
     }
   }
-  function flushSubscriber(flight, subscriber) {
-    if (!subscriber.onDelta) { subscriber.offset = flight.deltas.length; return Promise.resolve() }
-    if (!subscriber.flushing) subscriber.flushing = (async () => {
-      while (subscriber.offset < flight.deltas.length) await subscriber.onDelta(flight.deltas[subscriber.offset++])
-    })().finally(() => { subscriber.flushing = null })
-    return subscriber.flushing
-  }
-  function subscribe(flight, signal, onDelta) {
+  function subscribe(flight, signal) {
     return new Promise((resolve, reject) => {
-      const subscriber = { offset: 0, onDelta, flushing: null }
+      const subscriber = {}
       flight.subscribers.add(subscriber)
       const leave = () => {
         signal?.removeEventListener('abort', abort)
         flight.subscribers.delete(subscriber)
         if (!flight.settled && !flight.subscribers.size) flight.controller.abort()
       }
-      subscriber.fail = error => { leave(); reject(error) }
       const abort = () => { leave(); reject(new DOMException('Response stopped', 'AbortError')) }
       if (signal?.aborted) { abort(); return }
       signal?.addEventListener('abort', abort, { once: true })
-      void flushSubscriber(flight, subscriber).catch(subscriber.fail)
       flight.promise.then(value => { leave(); resolve(value) }, error => { leave(); reject(error) })
     })
   }
   async function respond(input, { signal, deadlineAt = Date.now() + config.timeoutMs, onDelta } = {}) {
     stats.requests++
     signal?.throwIfAborted()
+    if (isIdentityRequest(input)) {
+      stats.localAnswers++
+      return identityAnswer()
+    }
     const socialReply = localSocialReply(input.message)
     if (socialReply) {
       requestLog('intent', { intent: 'social', direct: true, factIds: [] })
@@ -303,7 +298,7 @@ export function createRecruiterService({ config, groq, fallback, knowledgeLoader
     if (factual) {
       stats.localAnswers++
       emit({ origin: 'knowledge', providerCalls: 0 })
-      return factual
+      return protectIdentityReply(factual.text, config) === IDENTITY_REPLY ? identityAnswer() : factual
     }
     if (!facts.length && !input.generalQuestion && !mixedIntent) {
       stats.localAnswers++
@@ -343,26 +338,22 @@ export function createRecruiterService({ config, groq, fallback, knowledgeLoader
     }
     if (!flight || flight.controller.signal.aborted || flight.deadlineAt <= Date.now()) {
       const controller = new AbortController()
-      flight = { controller, deadlineAt, subscribers: new Set(), deltas: [], settled: false }
+      flight = { controller, deadlineAt, subscribers: new Set(), settled: false }
       const shared = flight
-      shared.publish = async delta => {
-        if (![...shared.subscribers].some(subscriber => subscriber.onDelta)) return false
-        shared.deltas.push(delta)
-        await Promise.all([...shared.subscribers].map(subscriber => flushSubscriber(shared, subscriber).catch(error => subscriber.fail?.(error))))
-        return true
-      }
       const deadlineTimer = setTimeout(() => controller.abort(new PublicError(504, 'TIMEOUT', 'The AI response timed out. Please try again.')), Math.max(0, deadlineAt - Date.now()))
       flight.promise = Promise.resolve().then(async () => {
         controller.signal.throwIfAborted()
         const generate = async (requestInput, requestFacts, requestMessages) => {
-          return recoverRecruiterRequest((provider, excluded) => select(requestInput, requestFacts, controller.signal, provider, requestMessages, excluded, shared.publish), { signal: controller.signal, deadlineAt })
+          return recoverRecruiterRequest((provider, excluded) => select(requestInput, requestFacts, controller.signal, provider, requestMessages, excluded), { signal: controller.signal, deadlineAt })
         }
         const general = mixed ? await generate(generalInput, [], generalMessages) : null
-        if (general && !personalFactual) await shared.publish(' ')
+        if (general?.text === IDENTITY_REPLY) return general
         const answer = personalFactual ?? await generate(input, relevant, messages)
-        if (general && personalFactual) await shared.publish(` ${personalFactual.text}`)
-        return general ? { ...answer, provider: personalFactual ? general.provider : answer.provider, text: `${general.text} ${answer.text}`, generalQuestion: false } : answer
+        if (!general) return answer
+        const text = `${general.text} ${answer.text}`
+        return protectIdentityReply(text, config) === IDENTITY_REPLY ? identityAnswer() : { ...answer, provider: general.provider, text, generalQuestion: false }
       }).then(async answer => {
+        if (answer.text === IDENTITY_REPLY) return answer
         // Commit validation/cache before dropping the shared flight, so a request
         // arriving during snapshot validation cannot duplicate generation.
         const latest = await current()
@@ -377,8 +368,9 @@ export function createRecruiterService({ config, groq, fallback, knowledgeLoader
       })
       flights.set(key, flight)
     } else stats.sharedRequests++
-    const answer = await subscribe(flight, signal, onDelta)
+    const answer = await subscribe(flight, signal)
     signal?.throwIfAborted()
+    await onDelta?.(answer.text)
     return answer
   }
   return { respond, statistics: () => ({ ...stats, cacheEntries: cache.size, inFlight: flights.size }) }
