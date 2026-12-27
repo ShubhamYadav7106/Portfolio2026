@@ -6,7 +6,7 @@ import { validateChatInput } from '../server/validation.js'
 import { completionBudget, readGeneralReply, sendChatReply } from '../server/responseStream.js'
 import { PublicError, publicErrorCode, safeError } from '../server/errors.js'
 import { withRequestLogContext, requestLog } from '../server/requestLogging.js'
-import { IDENTITY_REPLY, isIdentityRequest } from '../server/identity.js'
+import { identityReply } from '../server/identity.js'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -196,7 +196,7 @@ async function chat(signal, env, input, settings, enqueue) {
       } }) }
       await pending()
       const answer = await recruiterState.service.respond(input, { signal: controller.signal, deadlineAt: Date.now() + Math.min(settings.timeoutMs, 15000) })
-      await sendChatReply(enqueue, input.mode, answer.text, { verified: answer.knowledgeIds.length > 0, generalQuestion: answer.generalQuestion === true })
+      await sendChatReply(enqueue, input.mode, answer.text, { verified: answer.knowledgeIds.length > 0, generalQuestion: answer.generalQuestion === true, identityProtected: answer.identityProtected })
       return
     }
     if (!settings.generalApiKey) throw new PublicError(503, 'NOT_CONFIGURED', 'The AI assistant is not configured yet. Please try again later.')
@@ -204,8 +204,8 @@ async function chat(signal, env, input, settings, enqueue) {
     const stream = await groq.chat.completions.create(providerRequest({ model: settings.model, messages, input, maxTokens: completionBudget(input.mode, input.message, settings.maxCompletionTokens) }), { signal: controller.signal })
     await pending()
     await enqueue({ type: 'start', mode: 'general' })
-    const text = await readGeneralReply(stream, controller.signal, settings)
-    await sendChatReply(enqueue, input.mode, text, { started: true })
+    const answer = await readGeneralReply(stream, controller.signal, settings, input)
+    await sendChatReply(enqueue, input.mode, answer.text, { started: true, identityProtected: answer.identityProtected })
   } finally {
     clearTimeout(timer)
     signal.removeEventListener('abort', abort)
@@ -227,7 +227,8 @@ export default {
       if ((Number(request.headers.get('Content-Length')) || 0) > 32768) throw new PublicError(413, 'INPUT_TOO_LARGE', 'The request is too large.')
       if (!request.headers.get('Content-Type')?.startsWith('application/json')) throw new PublicError(415, 'INVALID_CONTENT_TYPE', 'Use application/json for chat requests.')
       const input = validateChatInput(await request.json())
-      if (isIdentityRequest(input)) return eventStream(enqueue => sendChatReply(enqueue, input.mode, IDENTITY_REPLY), origin)
+      const protectedText = identityReply(input)
+      if (protectedText) return eventStream(enqueue => sendChatReply(enqueue, input.mode, protectedText, { identityProtected: true }), origin)
       if (activeRequests >= settings.maxConcurrent) throw new PublicError(429, 'BUSY', 'Too many active AI responses. Please retry shortly.')
       if (input.mode === 'general') {
         activeRequests++

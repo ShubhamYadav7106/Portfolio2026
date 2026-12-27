@@ -9,7 +9,7 @@ import { buildMessages } from './policy.js'
 import { completionBudget, readGeneralReply, sendChatReply } from './responseStream.js'
 import { createRecruiterService } from './recruiter.js'
 import { providerRequest } from './providerRequest.js'
-import { IDENTITY_REPLY, isIdentityRequest } from './identity.js'
+import { identityReply } from './identity.js'
 
 export function createApp({ config, groqRecruiter, groqGeneral, groqFallback, knowledgeLoader, onProviderError = () => {}, onRecruiterMetrics = () => {} }) {
   const app = express()
@@ -61,8 +61,9 @@ export function createApp({ config, groqRecruiter, groqGeneral, groqFallback, kn
       if (!req.is('application/json')) throw new PublicError(415, 'INVALID_CONTENT_TYPE', 'Use application/json for chat requests.')
       const input = validateChatInput(req.body)
       requestMode = input.mode
-      if (isIdentityRequest(input)) {
-        await sendChatReply(send, input.mode, IDENTITY_REPLY)
+      const protectedText = identityReply(input)
+      if (protectedText) {
+        await sendChatReply(send, input.mode, protectedText, { identityProtected: true })
         res.end()
         return
       }
@@ -80,7 +81,7 @@ export function createApp({ config, groqRecruiter, groqGeneral, groqFallback, kn
           controller.signal.throwIfAborted()
           answer = await Promise.race([recruiter.respond(input, { signal: controller.signal, deadlineAt }), aborted])
         } finally { controller.signal.removeEventListener('abort', rejectAbort) }
-        await sendChatReply(send, input.mode, answer.text, { verified: answer.knowledgeIds.length > 0, generalQuestion: answer.generalQuestion === true })
+        await sendChatReply(send, input.mode, answer.text, { verified: answer.knowledgeIds.length > 0, generalQuestion: answer.generalQuestion === true, identityProtected: answer.identityProtected })
         res.end()
         return
       }
@@ -100,8 +101,8 @@ export function createApp({ config, groqRecruiter, groqGeneral, groqFallback, kn
       const options = providerRequest({ model: config.model, messages, input, maxTokens: completionBudget(input.mode, input.message, config.maxCompletionTokens) })
       const stream = await groqGeneral.chat.completions.create(options, { signal: providerController.signal })
       await send({ type: 'start', mode: input.mode })
-      const text = await readGeneralReply(stream, controller.signal, config)
-      await sendChatReply(send, input.mode, text, { started: true })
+      const answer = await readGeneralReply(stream, controller.signal, config, input)
+      await sendChatReply(send, input.mode, answer.text, { started: true, identityProtected: answer.identityProtected })
       res.end()
     } catch (error) {
       if (res.destroyed) return

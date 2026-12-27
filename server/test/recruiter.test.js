@@ -367,7 +367,7 @@ test('conversational RAG validates short references, identity, caching and unsup
   assert.match((await service.respond(input('his surname'))).text, /Yadav/)
   assert.deepEqual((await service.respond(input('his surname'))).knowledgeIds, ['profile-name'])
   assert.equal(records.length, 1)
-  assert.equal((await service.respond(input('who are you?'))).text, 'I am S.Y. AI, a portfolio assistant developed by Shubham Yadav.')
+  assert.equal((await service.respond(input('who are you?'))).text, 'I’m S.Y. AI, Shubham Yadav’s portfolio assistant.')
   assert.equal(records.length, 1)
   const sent = JSON.parse(records[0].messages[0].content.split('APPROVED_FACTS:\n')[1])
   const eligibleValues = new Set(dataset.facts.filter(fact => isEligibleFact(fact)).map(fact => fact.value))
@@ -1077,7 +1077,9 @@ test('logged failures: requested assessments use the configured completion allow
   const service = createRecruiterService({ config: reliabilityConfig, groq: client, fallback: client })
   const result = await service.respond(input('How do his current qualifications compare with executive role expectations?'))
   assert.ok(result.text.startsWith('His B.Tech'))
-  assert.equal((await service.respond(input('Who are you?'))).text, 'I am S.Y. AI, a portfolio assistant developed by Shubham Yadav.')
+  const introduction = await service.respond(input('Who are you?'))
+  assert.equal(introduction.text, 'I’m S.Y. AI, Shubham Yadav’s portfolio assistant.')
+  assert.equal((await service.respond(input('Who developed you?'))).text, 'Shubham Yadav developed me for his portfolio.')
 })
 
 

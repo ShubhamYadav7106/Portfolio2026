@@ -8,11 +8,11 @@ import { responseStyle } from '../src/services/assistant/responseStyle.js'
 import { PublicError, safeError, recruiterProviderDiagnostic } from './errors.js'
 import { rateHeaders, tokenUsage, recruiterCooldown, createRecruiterTokenBudget } from './groqMetrics.js'
 import { needsFreshClock, providerRequest } from './providerRequest.js'
-import { IDENTITY_REPLY, isIdentityRequest, protectIdentityReply } from './identity.js'
+import { identityReply, protectIdentityReply } from './identity.js'
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const normalize = value => value.trim().toLowerCase().replace(/\s+/g, ' ')
-const identityAnswer = () => ({ text: IDENTITY_REPLY, knowledgeIds: [], provider: 'knowledge', generalQuestion: false })
+const identityAnswer = text => ({ text, knowledgeIds: [], provider: 'knowledge', generalQuestion: false, identityProtected: true })
 
 // max_completion_tokens includes hidden reasoning as well as visible output.
 // Scale both from request/context size and the existing response-style contract.
@@ -205,7 +205,8 @@ export function createRecruiterService({ config, groq, fallback, knowledgeLoader
       if (!complete) throw new PublicError(502, finishReason === 'length' ? 'RESPONSE_TOKEN_LIMIT' : finishReason === 'content_filter' ? 'RESPONSE_BLOCKED' : 'INCOMPLETE_RESPONSE', 'The AI response ended early. Please retry.')
       failureStage = 'validation'
       const text = buffer.trim()
-      if (protectIdentityReply(text, config) === IDENTITY_REPLY) return identityAnswer()
+      const screened = protectIdentityReply(text, config, input)
+      if (screened.identityProtected) return identityAnswer(screened.text)
       const internalMetadata = !generalQuestion && ['approvalReference', 'approvedValue', 'approvedAt', 'reviewAfter', 'legacyEntryId'].some(field => text.includes(field))
       if (!text || internalMetadata) throw new PublicError(502, 'INVALID_AI_RESPONSE', 'The AI response could not be completed. Please retry.')
       // These IDs identify approved source context, not model-certified claims.
@@ -274,9 +275,10 @@ export function createRecruiterService({ config, groq, fallback, knowledgeLoader
   async function respond(input, { signal, deadlineAt = Date.now() + config.timeoutMs, onDelta } = {}) {
     stats.requests++
     signal?.throwIfAborted()
-    if (isIdentityRequest(input)) {
+    const protectedText = identityReply(input)
+    if (protectedText) {
       stats.localAnswers++
-      return identityAnswer()
+      return identityAnswer(protectedText)
     }
     const socialReply = localSocialReply(input.message)
     if (socialReply) {
@@ -298,7 +300,8 @@ export function createRecruiterService({ config, groq, fallback, knowledgeLoader
     if (factual) {
       stats.localAnswers++
       emit({ origin: 'knowledge', providerCalls: 0 })
-      return protectIdentityReply(factual.text, config) === IDENTITY_REPLY ? identityAnswer() : factual
+      const screened = protectIdentityReply(factual.text, config, input)
+      return screened.identityProtected ? identityAnswer(screened.text) : factual
     }
     if (!facts.length && !input.generalQuestion && !mixedIntent) {
       stats.localAnswers++
@@ -347,13 +350,14 @@ export function createRecruiterService({ config, groq, fallback, knowledgeLoader
           return recoverRecruiterRequest((provider, excluded) => select(requestInput, requestFacts, controller.signal, provider, requestMessages, excluded), { signal: controller.signal, deadlineAt })
         }
         const general = mixed ? await generate(generalInput, [], generalMessages) : null
-        if (general?.text === IDENTITY_REPLY) return general
+        if (general?.identityProtected) return general
         const answer = personalFactual ?? await generate(input, relevant, messages)
         if (!general) return answer
         const text = `${general.text} ${answer.text}`
-        return protectIdentityReply(text, config) === IDENTITY_REPLY ? identityAnswer() : { ...answer, provider: general.provider, text, generalQuestion: false }
+        const screened = protectIdentityReply(text, config, input)
+        return screened.identityProtected ? identityAnswer(screened.text) : { ...answer, provider: general.provider, text, generalQuestion: false }
       }).then(async answer => {
-        if (answer.text === IDENTITY_REPLY) return answer
+        if (answer.identityProtected) return answer
         // Commit validation/cache before dropping the shared flight, so a request
         // arriving during snapshot validation cannot duplicate generation.
         const latest = await current()
